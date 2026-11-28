@@ -196,8 +196,8 @@ Todos los eventos usan un sobre al estilo CloudEvents (`event_id`, `type`, `run_
 ## 📥 Descargar el proyecto
 
 ```bash
-git clone https://github.com/<tu-usuario>/<tu-repositorio>.git
-cd <tu-repositorio>
+git clone https://github.com/joseGtz16/Proyecto-SD-MINSA.git
+cd Proyecto-SD-MINSA
 ```
 
 También puedes descargarlo como ZIP desde GitHub (**Code → Download ZIP**) y descomprimirlo.
@@ -569,11 +569,11 @@ Proyecto iniciado en el curso de **Inteligencia de Negocios (Grupo 5)** y extend
 
 | Integrantes |
 |:---|
-| Durand Galindo, Josué Yamil |
+| Barrera Estrella, Anthony |
 | Fernández Díaz, Malco Enrique Junior |
+| Gonzales, Adrian |
 | Gutiérrez Yachachin, José Emanuel |
-| Ocaña Suarez, Manuel Pierce |
-| Távara Zuloaga, Manuelito Alejandro |
+| Salas Echenique, Andre |
 
 <div align="center">
 
