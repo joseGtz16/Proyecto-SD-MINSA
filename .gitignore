@@ -1,0 +1,36 @@
+.env
+__pycache__/
+*.pyc
+*.pyo
+logs/
+airflow.db
+airflow.cfg
+.DS_Store
+.vscode/
+.idea/
+/tmp/minsa_ingest/
+minsa-*.pem
+*.zip
+
+# Terraform
+terraform/.terraform/
+terraform/**/.terraform/
+*.tfstate
+*.tfstate.*
+terraform/build/*.zip
+terraform/build/_work/
+terraform/build/_layer/
+terraform/build/_mobile_api/
+terraform.tfvars
+
+# App móvil (Expo)
+mobile/node_modules/
+mobile/.env
+mobile/.expo/
+# Planes de Terraform (binarios, pueden contener valores resueltos de variables)
+tfplan
+*.tfplan
+
+# Servicios de la nube privada
+services/realtime-gateway/node_modules/
+.pytest_cache/

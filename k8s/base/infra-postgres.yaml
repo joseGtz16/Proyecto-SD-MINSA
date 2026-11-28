@@ -1,0 +1,89 @@
+# Dos servidores PostgreSQL independientes = dos participantes de la transacción 2PC.
+# StatefulSet: identidad estable (postgres-dw-0) y volumen persistente propio.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-dw
+spec:
+  serviceName: postgres-dw
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres-dw }
+  template:
+    metadata:
+      labels: { app: postgres-dw }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          args: ["-c", "max_prepared_transactions=20", "-c", "shared_buffers=256MB"]
+          env:
+            - { name: POSTGRES_DB, value: minsa_dw }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          envFrom:
+            - secretRef: { name: minsa-secrets }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "minsa", "-d", "minsa_dw"] }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-dw
+spec:
+  selector: { app: postgres-dw }
+  ports: [{ port: 5432, targetPort: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-catalog
+spec:
+  serviceName: postgres-catalog
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres-catalog }
+  template:
+    metadata:
+      labels: { app: postgres-catalog }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          args: ["-c", "max_prepared_transactions=20"]
+          env:
+            - { name: POSTGRES_DB, value: minsa_catalog }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          envFrom:
+            - secretRef: { name: minsa-secrets }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "minsa", "-d", "minsa_catalog"] }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-catalog
+spec:
+  selector: { app: postgres-catalog }
+  ports: [{ port: 5432, targetPort: 5432 }]

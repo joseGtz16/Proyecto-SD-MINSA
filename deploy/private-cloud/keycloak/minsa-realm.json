@@ -1,0 +1,63 @@
+{
+  "realm": "minsa",
+  "enabled": true,
+  "displayName": "MINSA Anemia — Sistemas Distribuidos",
+  "accessTokenLifespan": 900,
+  "roles": {
+    "realm": [
+      { "name": "analista", "description": "Consulta y simulación" },
+      { "name": "operador", "description": "Puede lanzar corridas del pipeline" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "minsa-api",
+      "name": "API distribuida MINSA",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://localhost/*", "http://localhost:8090/*"],
+      "webOrigins": ["*"]
+    },
+    {
+      "clientId": "minsa-airflow",
+      "name": "Airflow (cuenta de servicio, OAuth2 client credentials)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "minsa-airflow-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "username": "operador",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Operador",
+      "lastName": "Pipeline",
+      "email": "operador@minsa.local",
+      "credentials": [{ "type": "password", "value": "operador", "temporary": false }],
+      "realmRoles": ["operador", "analista"]
+    },
+    {
+      "username": "analista",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Analista",
+      "lastName": "Salud",
+      "email": "analista@minsa.local",
+      "credentials": [{ "type": "password", "value": "analista", "temporary": false }],
+      "realmRoles": ["analista"]
+    },
+    {
+      "username": "service-account-minsa-airflow",
+      "enabled": true,
+      "serviceAccountClientId": "minsa-airflow",
+      "realmRoles": ["operador"]
+    }
+  ]
+}

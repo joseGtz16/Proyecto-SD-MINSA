@@ -1,0 +1,22 @@
+# Overlay de desarrollo (Docker Desktop / kind): menos réplicas para una laptop.
+#   kubectl apply -k k8s/overlays/dev
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: minsa-python
+    newTag: "2.0"
+  - name: minsa-realtime
+    newTag: "2.0"
+patches:
+  - target: { kind: Deployment, name: api-service }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target: { kind: Deployment, name: realtime-gateway }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1

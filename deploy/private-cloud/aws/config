@@ -1,0 +1,9 @@
+# Configuración de botocore para la nube privada (montada vía AWS_CONFIG_FILE).
+# SeaweedFS usa direccionamiento por ruta (http://seaweedfs:8333/<bucket>/<key>) en lugar de
+# virtual-hosted (http://<bucket>.seaweedfs:8333/<key>), que requeriría DNS comodín.
+# El endpoint lo fija AWS_ENDPOINT_URL_S3. Con esto, TODO boto3.client("s3") del
+# repositorio (src/) habla con SeaweedFS sin cambiar una línea de código.
+[default]
+region = us-east-1
+s3 =
+    addressing_style = path

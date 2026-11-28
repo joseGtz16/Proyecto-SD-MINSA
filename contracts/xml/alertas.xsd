@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  alertas.xsd — Contrato XML de GET /api/v1/alertas (Accept: application/xml)
+  y de la operación SOAP ConsultarAlertas.
+
+  Mismo modelo de datos que la respuesta JSON: el formato de intercambio cambia,
+  el contenido no (heterogeneidad de representación, Unidad 5 del sílabo).
+  xs:all porque el orden de los campos no es significativo; los campos ausentes
+  en el JSON (null) se omiten en el XML (minOccurs="0").
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:minsa:anemia:alertas:v1"
+           targetNamespace="urn:minsa:anemia:alertas:v1"
+           elementFormDefault="qualified">
+
+  <xs:simpleType name="Nivel">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="rojo"/>
+      <xs:enumeration value="amarillo"/>
+      <xs:enumeration value="verde"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="Medicamento">
+    <xs:all>
+      <xs:element name="codigo_med" type="xs:string"/>
+      <xs:element name="nombre_med" type="xs:string" minOccurs="0"/>
+      <xs:element name="categoria_med" type="xs:string" minOccurs="0"/>
+      <xs:element name="meses_cobertura_actual" type="xs:decimal" minOccurs="0"/>
+      <xs:element name="riesgo" type="xs:decimal" minOccurs="0"/>
+      <xs:element name="nivel" type="Nivel" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+
+  <xs:complexType name="Medicamentos">
+    <xs:sequence>
+      <xs:element name="medicamento" type="Medicamento" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Establecimiento">
+    <xs:all>
+      <xs:element name="codigo_renipress" type="xs:string"/>
+      <xs:element name="establecimiento" type="xs:string" minOccurs="0"/>
+      <xs:element name="departamento" type="xs:string" minOccurs="0"/>
+      <xs:element name="periodo" type="xs:string" minOccurs="0"/>
+      <xs:element name="medicamentos" type="Medicamentos" minOccurs="0"/>
+      <xs:element name="n_anomalias" type="xs:nonNegativeInteger" minOccurs="0"/>
+      <xs:element name="riesgo_max" type="xs:decimal" minOccurs="0"/>
+      <xs:element name="meses_cobertura_min" type="xs:decimal" minOccurs="0"/>
+      <xs:element name="n_medicamentos" type="xs:nonNegativeInteger" minOccurs="0"/>
+      <xs:element name="nivel" type="Nivel" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+
+  <xs:complexType name="Establecimientos">
+    <xs:sequence>
+      <xs:element name="establecimiento" type="Establecimiento" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="alertas">
+    <xs:complexType>
+      <xs:all>
+        <xs:element name="umbral_meses" type="xs:decimal"/>
+        <xs:element name="anomaly_threshold" type="xs:decimal" minOccurs="0"/>
+        <xs:element name="modo" type="xs:string" minOccurs="0"/>
+        <xs:element name="total_establecimientos" type="xs:nonNegativeInteger"/>
+        <xs:element name="total_alertas" type="xs:nonNegativeInteger"/>
+        <xs:element name="total_stock" type="xs:nonNegativeInteger" minOccurs="0"/>
+        <xs:element name="total_anomalias" type="xs:nonNegativeInteger" minOccurs="0"/>
+        <xs:element name="mostrados" type="xs:nonNegativeInteger"/>
+        <xs:element name="establecimientos" type="Establecimientos"/>
+      </xs:all>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

@@ -1,0 +1,14 @@
+output "data_bucket"        { value = module.s3.bucket_id }
+output "lambda_functions"   { value = module.lambda.function_names }
+output "batch_job_queue"    { value = module.batch.job_queue }
+output "batch_jobs"         { value = module.batch.job_definitions }
+output "redshift_endpoint"  { value = module.redshift.endpoint }
+output "redshift_port"      { value = module.redshift.port }
+output "redshift_database"  { value = module.redshift.db_name }
+output "redshift_workgroup" { value = module.redshift.workgroup }
+output "sagemaker_role"     { value = module.sagemaker.execution_role_arn }
+output "airflow_public_ip"  { value = module.compute.public_ip }
+output "airflow_url"        { value = "https://${module.compute.public_ip}" }
+output "secret_arn"         { value = module.secrets.secret_arn }
+output "sns_alerts_topic"   { value = module.cloudwatch.sns_topic_arn }
+output "api_gateway_url"    { value = module.api_gateway.api_url }

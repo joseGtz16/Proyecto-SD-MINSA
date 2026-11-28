@@ -1,0 +1,17 @@
+# Dependencias para ejecutar las pruebas y el linter en local (las mismas que usa el CI).
+#   pip install -r requirements-dev.txt
+#   pytest tests/unit                 # 66 pruebas, no necesitan Docker
+#   pytest tests/integration          # necesitan la nube privada levantada
+ruff
+pytest
+fakeredis[lua]
+jsonschema
+lxml
+psycopg2-binary
+pika
+redis>=5,<6
+requests
+fastapi
+httpx
+boto3
+PyJWT

@@ -1,0 +1,25 @@
+# ── Orquestación / proveedores AWS ──
+apache-airflow-providers-amazon
+
+# ── APIs y fuentes (Bronze) ──
+requests
+boto3
+tenacity
+python-dotenv
+beautifulsoup4>=4.12.0
+python-dateutil>=2.9.0
+
+# ── Procesamiento / formatos ──
+pandas
+pyarrow
+openpyxl
+
+# ── Gold: RDS PostgreSQL (loaders psycopg2) ──
+psycopg2-binary
+
+# ── Quality Gate (paridad local con los jobs Glue) ──
+great-expectations==0.18.22
+
+# ── ML: Entrenamiento e Inferencia en AWS Batch (Fargate) ──
+scikit-learn==1.4.2
+joblib

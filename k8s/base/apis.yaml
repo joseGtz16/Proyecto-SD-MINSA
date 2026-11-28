@@ -1,0 +1,110 @@
+# Servicios con tráfico entrante: REST, SOAP y WebSocket (detrás del Ingress).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: api-service }
+  template:
+    metadata:
+      labels: { app: api-service }
+    spec:
+      containers:
+        - name: api
+          image: minsa-python:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "services/api-service/main.py"]
+          env: [{ name: PORT, value: "8000" }]
+          envFrom:
+            - configMapRef: { name: minsa-config }
+            - secretRef: { name: minsa-secrets }
+          ports: [{ name: http, containerPort: 8000 }]
+          readinessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 20 }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-service
+spec:
+  selector: { app: api-service }
+  ports: [{ name: http, port: 8000, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: soap-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: soap-service }
+  template:
+    metadata:
+      labels: { app: soap-service }
+    spec:
+      containers:
+        - name: soap
+          image: minsa-python:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "services/soap-service/main.py"]
+          env:
+            - { name: PORT, value: "8001" }
+            - { name: SOAP_PUBLIC_URL, value: "http://localhost/soap" }
+          envFrom:
+            - configMapRef: { name: minsa-config }
+            - secretRef: { name: minsa-secrets }
+          ports: [{ name: http, containerPort: 8001 }]
+          readinessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5 }
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: soap-service
+spec:
+  selector: { app: soap-service }
+  ports: [{ name: http, port: 8001, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: realtime-gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: realtime-gateway }
+  template:
+    metadata:
+      labels: { app: realtime-gateway }
+    spec:
+      containers:
+        - name: gateway
+          image: minsa-realtime:2.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: PORT, value: "8090" }
+            - { name: CONSUL_HTTP_ADDR, value: "consul:8500" }
+            - name: AMQP_URL
+              valueFrom: { secretKeyRef: { name: minsa-secrets, key: AMQP_URL } }
+          ports: [{ name: http, containerPort: 8090 }]
+          readinessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5 }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+---
+# Cada réplica del gateway tiene su propia cola exclusiva (pub/sub), así que cualquier
+# réplica puede atender a cualquier cliente WebSocket: no hace falta afinidad de sesión.
+apiVersion: v1
+kind: Service
+metadata:
+  name: realtime-gateway
+spec:
+  selector: { app: realtime-gateway }
+  ports: [{ name: http, port: 8090, targetPort: http }]

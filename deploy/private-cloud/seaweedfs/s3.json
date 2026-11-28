@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "minsa",
+      "credentials": [
+        { "accessKey": "minsa", "secretKey": "minsa-secret" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

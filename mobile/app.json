@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "MINSA Alertas",
+    "slug": "minsa-alertas",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "pe.gob.minsa.alertas"
+    },
+    "android": {
+      "package": "pe.gob.minsa.alertas",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#D32F2F"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#D32F2F",
+          "imageWidth": 200
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#D32F2F"
+        }
+      ]
+    ],
+    "extra": {
+      "googleMapsConfigurado": false,
+      "eas": {
+        "projectId": "9ff691fe-3c3e-422a-99ec-f63e608d12be"
+      }
+    },
+    "owner": "malcofdfisi-team"
+  }
+}

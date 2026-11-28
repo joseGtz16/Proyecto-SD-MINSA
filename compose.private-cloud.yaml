@@ -1,0 +1,276 @@
+# ============================================================================
+#  NUBE PRIVADA — MINSA Anemia como sistema distribuido (Sistemas Distribuidos 2026-II)
+#
+#  docker compose -f compose.private-cloud.yaml up -d --build
+#  docker compose -f compose.private-cloud.yaml up -d --scale silver-worker=4
+#  Perfiles opcionales: --profile auth (Keycloak/OIDC) · --profile bi (Streamlit) · --profile airflow
+#
+#  Nube pública = AWS (Terraform en terraform/, compose.yaml en EC2). El MISMO código
+#  de dominio (src/) corre en ambas: aquí SeaweedFS (API S3) reemplaza a Amazon S3 y
+#  PostgreSQL a Redshift solo por configuración (transparencia de acceso y de ubicación).
+#
+#  Puertos en el host:
+#    80     gateway nginx  (/api, /soap, /ws, /ws-demo)
+#    15672  RabbitMQ management    8500  Consul UI      9333  SeaweedFS master UI
+#    8333   SeaweedFS S3 API       8888  SeaweedFS filer (explorador de archivos)
+#    5434   PostgreSQL DWH (Power BI / DBeaver)          5435  PostgreSQL catálogo
+# ============================================================================
+
+x-common-env: &common-env
+  DEPLOY_TARGET: private
+  # Almacenamiento de objetos: API S3 -> SeaweedFS (sistema de archivos distribuido)
+  S3_BUCKET: ${S3_BUCKET:-minsa-anemia-data-project-2026}
+  AWS_ENDPOINT_URL_S3: http://seaweedfs:8333
+  AWS_ACCESS_KEY_ID: minsa
+  AWS_SECRET_ACCESS_KEY: minsa-secret
+  AWS_DEFAULT_REGION: us-east-1
+  AWS_CONFIG_FILE: /etc/minsa/aws/config
+  # Middleware, nombres, caché/locks, catálogo
+  AMQP_URL: amqp://minsa:${RABBITMQ_PASSWORD:-minsa}@rabbitmq:5672/%2F
+  CONSUL_HTTP_ADDR: consul:8500
+  REDIS_URL: redis://redis:6379/0
+  CATALOG_DSN: postgresql://minsa:${PG_PASSWORD:-minsa}@postgres-catalog:5432/minsa_catalog
+  # DWH: PostgreSQL en lugar de Redshift (gold_common.get_db_config lee DW_*)
+  DW_HOST: postgres-dw
+  DW_PORT: "5432"
+  DW_NAME: minsa_dw
+  DW_USER: minsa
+  DW_PASSWORD: ${PG_PASSWORD:-minsa}
+  DW_SSLMODE: disable
+  DW_DIALECT: postgres
+  GOLD_TRUNCATE_SHARED_DIMS: "false"   # dimensiones compartidas: upsert, no truncate
+  # La lógica de la Lambda mobile_api lee REDSHIFT_* (ver handler._secret)
+  REDSHIFT_HOST: postgres-dw
+  REDSHIFT_PORT: "5432"
+  REDSHIFT_DB: minsa_dw
+  REDSHIFT_USER: minsa
+  REDSHIFT_PASSWORD: ${PG_PASSWORD:-minsa}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  # Volumen de la demo y calidad de datos
+  SAMPLE_MODE: ${SAMPLE_MODE:-true}
+  DIGEMID_DETALLE_PERIODOS: all        # solo silver.digemid_detalle (como ENV_EXTRA del DAG)
+  DIGEMID_DETALLE_MAX_PERIODOS: ${DIGEMID_DETALLE_MAX_PERIODOS:-4}   # solo con SAMPLE_MODE: acota el scatter
+  SIEN_ANIOS: "2025"
+  GE_THRESHOLD: ${GE_THRESHOLD:-0.9}
+  # Seguridad OIDC (perfil auth)
+  AUTH_ENABLED: ${AUTH_ENABLED:-false}
+  OIDC_ISSUER: http://localhost:8081/realms/minsa
+  OIDC_INTERNAL_ISSUER: http://keycloak:8080/realms/minsa
+  OIDC_AUDIENCE: ""
+
+x-python-service: &python-service
+  image: minsa-python:2.0
+  build:
+    context: .
+    dockerfile: services/python.Dockerfile
+  environment:
+    <<: *common-env
+  restart: unless-stopped
+  depends_on:
+    postgres-dw: { condition: service_healthy }
+    postgres-catalog: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  # ── Infraestructura ───────────────────────────────────────────────────────
+  # SeaweedFS: master (metadatos/ubicación de volúmenes) + volume server (datos) +
+  # filer (espacio de nombres) + gateway S3, en un solo proceso para la demo.
+  # Credenciales S3 en deploy/private-cloud/seaweedfs/s3.json.
+  seaweedfs:
+    image: chrislusf/seaweedfs:3.80
+    command: >
+      server -dir=/data -ip=seaweedfs -master.volumeSizeLimitMB=1024
+      -volume.max=50 -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports: ["8333:8333", "9333:9333", "8888:8888"]
+    volumes:
+      - objects_data:/data
+      - ./deploy/private-cloud/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    restart: unless-stopped
+
+  postgres-dw:
+    image: postgres:16-alpine
+    command: postgres -c max_prepared_transactions=20 -c shared_buffers=256MB
+    environment:
+      POSTGRES_USER: minsa
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-minsa}
+      POSTGRES_DB: minsa_dw
+    ports: ["5434:5432"]
+    volumes: [dw_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "minsa", "-d", "minsa_dw"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  postgres-catalog:
+    image: postgres:16-alpine
+    command: postgres -c max_prepared_transactions=20
+    environment:
+      POSTGRES_USER: minsa
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-minsa}
+      POSTGRES_DB: minsa_catalog
+    ports: ["5435:5432"]
+    volumes: [catalog_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "minsa", "-d", "minsa_catalog"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: minsa
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-minsa}
+    ports: ["5672:5672", "15672:15672"]
+    volumes: [rabbitmq_data:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: redis-server --appendonly yes
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  consul:
+    image: hashicorp/consul:1.19.2
+    command: agent -dev -client=0.0.0.0 -ui -log-level=warn
+    ports: ["8500:8500", "8600:8600/udp"]
+    restart: unless-stopped
+
+  # ── Microservicios Python (imagen única minsa-python) ─────────────────────
+  ingest-worker:
+    <<: *python-service
+    command: ["python", "services/ingest-worker/main.py"]
+
+  silver-worker:
+    <<: *python-service
+    command: ["python", "services/silver-worker/main.py"]
+    deploy:
+      replicas: 2                       # competing consumers; escalar con --scale
+
+  gold-loader:
+    <<: *python-service
+    command: ["python", "services/gold-loader/main.py"]
+    deploy:
+      replicas: 2                       # el lock Redis y la 2PC permiten N réplicas
+
+  ml-worker:
+    <<: *python-service
+    command: ["python", "services/ml-worker/main.py"]
+
+  api-service:
+    <<: *python-service
+    command: ["python", "services/api-service/main.py"]
+    environment:
+      <<: *common-env
+      PORT: "8000"
+    ports: ["8000:8000"]
+
+  soap-service:
+    <<: *python-service
+    command: ["python", "services/soap-service/main.py"]
+    environment:
+      <<: *common-env
+      PORT: "8001"
+      SOAP_PUBLIC_URL: http://localhost/soap
+
+  # ── Tiempo real (Node.js) ─────────────────────────────────────────────────
+  realtime-gateway:
+    build: services/realtime-gateway
+    image: minsa-realtime:2.0
+    environment:
+      AMQP_URL: amqp://minsa:${RABBITMQ_PASSWORD:-minsa}@rabbitmq:5672/%2F
+      CONSUL_HTTP_ADDR: consul:8500
+      PORT: "8090"
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      OIDC_ISSUER: http://localhost:8081/realms/minsa
+      OIDC_INTERNAL_ISSUER: http://keycloak:8080/realms/minsa
+    ports: ["8090:8090"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+
+  # ── API Gateway ───────────────────────────────────────────────────────────
+  gateway:
+    image: nginx:1.27-alpine
+    ports: ["${GATEWAY_PORT:-80}:80"]
+    volumes:
+      - ./nginx/private-cloud.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [api-service, soap-service, realtime-gateway]
+    restart: unless-stopped
+
+  # ── Perfil auth: proveedor OIDC (equivalente local de Okta) ───────────────
+  keycloak:
+    profiles: ["auth"]
+    image: quay.io/keycloak/keycloak:25.0.6
+    command: start-dev --import-realm --http-port=8080
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: http://localhost:8081
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    ports: ["8081:8080"]
+    volumes:
+      - ./deploy/private-cloud/keycloak:/opt/keycloak/data/import:ro
+
+  # ── Perfil airflow: orquestación mínima sobre la coreografía ──────────────
+  # Usuario "admin"; la contraseña la genera Airflow standalone y aparece en los logs.
+  airflow:
+    profiles: ["airflow"]
+    image: apache/airflow:2.9.1-python3.11
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      MINSA_API_URL: http://api-service:8000
+      # Con AUTH_ENABLED=true el DAG usa OAuth2 client credentials (cuenta de servicio)
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      OIDC_TOKEN_URL: http://keycloak:8080/realms/minsa/protocol/openid-connect/token
+      OIDC_CLIENT_ID: minsa-airflow
+      OIDC_CLIENT_SECRET: ${AIRFLOW_OIDC_CLIENT_SECRET:-minsa-airflow-secret}
+    volumes:
+      - ./dags/minsa_event_pipeline_dag.py:/opt/airflow/dags/minsa_event_pipeline_dag.py:ro
+      - ./dags/sensors:/opt/airflow/dags/sensors:ro
+    ports: ["8082:8080"]
+    depends_on: [api-service]
+
+  # ── Perfil bi: dashboard Streamlit sobre el DWH local ─────────────────────
+  streamlit:
+    profiles: ["bi"]
+    image: python:3.11-slim
+    working_dir: /app/src/streamlit
+    command: >
+      sh -c "pip install --no-cache-dir -q -r requirements.txt &&
+             streamlit run app.py --server.port 8501 --server.address 0.0.0.0"
+    environment:
+      RDS_HOST: postgres-dw
+      RDS_PORT: "5432"
+      RDS_DB: minsa_dw
+      RDS_USER: minsa
+      RDS_PASSWORD: ${PG_PASSWORD:-minsa}
+      RDS_SSLMODE: disable
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      MINSA_API_URL: http://gateway                      # desde el contenedor
+      MINSA_WS_DEMO_URL: http://localhost/ws-demo/       # desde el navegador (iframe)
+    volumes:
+      - ./src/streamlit:/app/src/streamlit:ro
+    ports: ["8501:8501"]
+    depends_on:
+      postgres-dw: { condition: service_healthy }
+
+volumes:
+  objects_data:
+  dw_data:
+  catalog_data:
+  rabbitmq_data:
+  redis_data:

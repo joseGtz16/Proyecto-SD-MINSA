@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MINSA · Pipeline en vivo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23003366'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2733; --muted: #6b7785; --line: #e3e7ec;
+    --accent: #003366; --ok: #1f8a4c; --run: #c98a00; --fail: #c0392b; --skip: #9aa5b1; --queued: #3b6fb6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f141a; --panel: #161d25; --ink: #e6edf3; --muted: #93a1b0; --line: #26313d;
+            --accent: #7fb2ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  h1 { font-size: 18px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; padding: 16px 20px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+  .wide { grid-column: 1 / -1; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 6px; background: var(--skip); }
+  .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .layer h3 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+  .step { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; font-family: ui-monospace, monospace; font-size: 12px; }
+  .s-queued { border-color: var(--queued); } .s-queued .dot { background: var(--queued); }
+  .s-started { border-color: var(--run); } .s-started .dot { background: var(--run); animation: pulse 1s infinite; }
+  .s-completed { border-color: var(--ok); } .s-completed .dot { background: var(--ok); }
+  .s-failed { border-color: var(--fail); } .s-failed .dot { background: var(--fail); }
+  .s-skipped { opacity: .55; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .bar { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  #log { height: 260px; overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; }
+  #tx div, #alerts div { padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+  #login[hidden] { display: none; }
+  #login input { font: inherit; width: 110px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  button, select { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Pipeline distribuido MINSA · en vivo</h1>
+    <div class="muted">RabbitMQ → realtime-gateway (Node.js + RxJS) → WebSocket</div>
+  </div>
+  <div class="controls">
+    <form class="controls" id="login" hidden title="AUTH_ENABLED=true: token OIDC de Keycloak/Okta">
+      <input id="user" value="operador" autocomplete="username" aria-label="usuario">
+      <input id="pass" type="password" value="operador" autocomplete="current-password" aria-label="contraseña">
+      <button type="submit">Iniciar sesión</button>
+    </form>
+    <span class="muted" id="who"></span>
+    <label><input type="checkbox" id="withMl"> con ML</label>
+    <select id="failPoint" title="Fallo simulado del coordinador 2PC">
+      <option value="">sin fallo 2PC</option>
+      <option value="after_prepare">caída tras PREPARE</option>
+      <option value="after_decision">caída tras DECISIÓN</option>
+    </select>
+    <button class="primary" id="run">Iniciar corrida</button>
+    <span class="pill" id="conn"><span class="dot"></span>desconectado</span>
+  </div>
+</header>
+<main>
+  <section class="wide">
+    <h2>Saga coreografiada <span class="muted" id="runId"></span></h2>
+    <div class="layers" id="layers"></div>
+  </section>
+  <section>
+    <h2>Scatter-gather DIGEMID (map/reduce)</h2>
+    <div class="bar"><div id="sgBar"></div></div>
+    <p class="muted" id="sgText">sin particiones</p>
+    <div id="workers" class="kv"></div>
+  </section>
+  <section>
+    <h2>Transacciones distribuidas (2PC)</h2>
+    <div id="tx" class="muted">esperando eventos tx.2pc.*</div>
+  </section>
+  <section>
+    <h2>Alertas</h2>
+    <div id="alerts" class="muted">sin alertas</div>
+  </section>
+  <section>
+    <h2>Métricas del flujo (RxJS scan + sampleTime)</h2>
+    <div id="stats" class="kv"></div>
+  </section>
+  <section class="wide">
+    <h2>Eventos (lotes agrupados con groupBy + bufferTime)</h2>
+    <div id="log"></div>
+  </section>
+</main>
+<script>
+const STEPS = {
+  bronze: ['sien_his', 'renipress', 'digemid', 'cie10'],
+  silver: ['his', 'dci', 'reni', 'digemid', 'digemid_detalle'],
+  gold: ['star', 'dci', 'digemid', 'digemid_detalle', 'ml_results'],
+  ml: ['anemia', 'digemid'],
+};
+const API = (new URLSearchParams(location.search).get('api')) || (location.port === '8090' ? `${location.protocol}//${location.hostname}:8000` : '');
+let currentRun = null;
+const workers = {};
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function renderLayers() {
+  const root = document.getElementById('layers');
+  root.textContent = '';
+  for (const [layer, names] of Object.entries(STEPS)) {
+    const box = el('div', 'layer');
+    box.appendChild(el('h3', null, layer));
+    for (const n of names) {
+      const s = el('div', 'step');
+      s.id = `step-${layer}-${n}`;
+      const label = el('span'); label.appendChild(el('span', 'dot')); label.appendChild(document.createTextNode(n));
+      s.appendChild(label); s.appendChild(el('span', 'muted', ''));
+      box.appendChild(s);
+    }
+    root.appendChild(box);
+  }
+}
+
+function setStep(step, status, worker) {
+  const [layer, name] = step.split('.');
+  const node = document.getElementById(`step-${layer}-${name}`);
+  if (!node) return;
+  node.className = `step s-${status}`;
+  node.lastChild.textContent = worker ? worker.split('-').slice(-1)[0].slice(0, 6) : status;
+}
+
+function logLine(text) {
+  const log = document.getElementById('log');
+  log.textContent = `${new Date().toLocaleTimeString()}  ${text}\n` + log.textContent.slice(0, 20000);
+}
+
+function handleEvent(e) {
+  const p = e.payload || {};
+  const [layer, kind] = e.type.split('.');
+  if (['bronze', 'silver', 'gold', 'ml'].includes(layer)) {
+    if (kind === 'request') setStep(p.step, 'queued');
+    else if (['started', 'completed', 'failed', 'skipped'].includes(kind)) setStep(p.step, kind, p.worker);
+    else if (kind === 'progress') {
+      document.getElementById('sgBar').style.width = `${Math.round(100 * p.done / p.total)}%`;
+      document.getElementById('sgText').textContent = `${p.done}/${p.total} particiones procesadas`;
+      workers[p.worker] = (workers[p.worker] || 0) + 1;
+      const w = document.getElementById('workers'); w.textContent = '';
+      for (const [k, v] of Object.entries(workers)) { w.appendChild(el('span', 'muted', k)); w.appendChild(el('span', null, `${v} maps`)); }
+    }
+  }
+  if (e.type === 'pipeline.run.requested') { currentRun = e.run_id; document.getElementById('runId').textContent = e.run_id; renderLayers(); }
+  if (layer === 'tx') {
+    const tx = document.getElementById('tx');
+    if (tx.classList.contains('muted')) { tx.textContent = ''; tx.classList.remove('muted'); }
+    tx.prepend(el('div', null, `${p.phase.toUpperCase()}  ${p.step || ''}  ${p.gid}  ${p.decision ? '→ ' + p.decision : ''}`));
+  }
+  logLine(`${e.type}  ${e.run_id ? e.run_id.slice(0, 8) : ''}  ${p.step || ''} ${p.status || ''}`);
+}
+
+function handleAlert(e) {
+  const a = document.getElementById('alerts');
+  if (a.classList.contains('muted')) { a.textContent = ''; a.classList.remove('muted'); }
+  const p = e.payload;
+  a.prepend(el('div', null, `⚠ ${e.type}: ${p.departamento} — ${p.eess_criticos} EESS críticos ${p.periodo ? '(' + p.periodo + ')' : ''}`));
+}
+
+function renderStats(s) {
+  const root = document.getElementById('stats'); root.textContent = '';
+  root.appendChild(el('span', 'muted', 'eventos totales')); root.appendChild(el('span', null, s.total));
+  for (const [k, v] of Object.entries(s.porCapa)) { root.appendChild(el('span', 'muted', k)); root.appendChild(el('span', null, v)); }
+}
+
+// ── Seguridad OIDC (solo si el gateway corre con AUTH_ENABLED=true) ──────────
+// Token por direct grant contra el emisor (Keycloak local u Okta); viaja como ?token= en el
+// WebSocket y como Authorization: Bearer en la API. Se guarda solo en esta pestaña.
+let token = null;
+try { token = sessionStorage.getItem('minsa.token'); } catch (_) { /* almacenamiento bloqueado */ }
+let authConfig = { auth: false };
+
+async function loadAuthConfig() {
+  try { authConfig = await (await fetch('/ws-demo/config')).json(); } catch (_) { /* sin auth */ }
+  document.getElementById('login').hidden = !authConfig.auth || !!token;
+  if (authConfig.auth && token) document.getElementById('who').textContent = 'sesión iniciada';
+}
+
+document.getElementById('login').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const body = new URLSearchParams({ grant_type: 'password', client_id: authConfig.client_id,
+    username: document.getElementById('user').value, password: document.getElementById('pass').value });
+  try {
+    const r = await fetch(`${authConfig.issuer}/protocol/openid-connect/token`, { method: 'POST', body });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error_description || r.status);
+    token = data.access_token;
+    try { sessionStorage.setItem('minsa.token', token); } catch (_) { /* solo en memoria */ }
+    document.getElementById('login').hidden = true;
+    document.getElementById('who').textContent = `sesión: ${document.getElementById('user').value}`;
+    logLine('token OIDC obtenido; reconectando el WebSocket autenticado');
+    connect();
+  } catch (err) { logLine(`error de inicio de sesión: ${err.message}`); }
+};
+
+function authHeaders() { return token ? { Authorization: `Bearer ${token}` } : {}; }
+
+let ws = null;
+function connect() {
+  if (ws && ws.readyState <= 1) ws.close(1000);
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const query = token ? `?token=${encodeURIComponent(token)}` : '';
+  const sock = new WebSocket(`${proto}://${location.host}/ws${query}`);
+  ws = sock;
+  const badge = document.getElementById('conn');
+  sock.onopen = () => { badge.lastChild.textContent = 'conectado'; badge.firstChild.style.background = 'var(--ok)'; };
+  sock.onclose = (ev) => {
+    if (sock !== ws) return;                          // reemplazado por una conexión nueva
+    badge.firstChild.style.background = 'var(--fail)';
+    if (ev.code === 4401) {                           // token ausente/expirado: pedir sesión, no reintentar
+      token = null;
+      try { sessionStorage.removeItem('minsa.token'); } catch (_) { /* nada */ }
+      badge.lastChild.textContent = 'requiere sesión';
+      document.getElementById('login').hidden = false;
+      document.getElementById('who').textContent = '';
+      return;
+    }
+    badge.lastChild.textContent = 'reconectando…';
+    setTimeout(connect, 2000);
+  };
+  sock.onmessage = (m) => {
+    const msg = JSON.parse(m.data);
+    if (msg.kind === 'batch') msg.events.forEach(handleEvent);
+    else if (msg.kind === 'alert') handleAlert(msg.event);
+    else if (msg.kind === 'stats') renderStats(msg.stats);
+    else if (msg.kind === 'hello') logLine(`conectado al gateway ${msg.instance}`);
+  };
+}
+
+function pedirSesion(motivo) {
+  logLine(motivo);
+  document.getElementById('login').hidden = false;
+  document.getElementById('user').focus();
+}
+
+document.getElementById('run').onclick = async () => {
+  if (authConfig.auth && !token) return pedirSesion('Inicia sesión para lanzar corridas (rol operador).');
+  const body = { with_ml: document.getElementById('withMl').checked, fail_point: document.getElementById('failPoint').value || null };
+  try {
+    const r = await fetch(`${API}/api/v1/pipeline/runs`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(body) });
+    const data = await r.json();
+    if (r.status === 401) {                                   // token vencido o inválido
+      token = null;
+      try { sessionStorage.removeItem('minsa.token'); } catch (_) { /* nada */ }
+      document.getElementById('who').textContent = '';
+      return pedirSesion(`401: ${data.detail}. Vuelve a iniciar sesión.`);
+    }
+    if (r.status === 403) return logLine(`403: ${data.detail} (inicia sesión con un usuario operador).`);
+    logLine(`POST /pipeline/runs -> ${r.status} ${data.run_id || JSON.stringify(data)}`);
+  } catch (err) { logLine(`error al crear corrida: ${err}`); }
+};
+
+renderLayers();
+loadAuthConfig().then(connect);
+</script>
+</body>
+</html>

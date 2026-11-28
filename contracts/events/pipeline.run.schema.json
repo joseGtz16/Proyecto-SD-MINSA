@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://minsa-anemia/contracts/events/pipeline.run.schema.json",
+  "title": "Evento: ciclo de vida de una corrida del pipeline",
+  "description": "Payload de pipeline.run.<requested|completed|partial>.",
+  "type": "object",
+  "required": ["status"],
+  "properties": {
+    "status":  {"type": "string", "enum": ["requested", "completed", "partial"]},
+    "sources": {"type": "array", "items": {"type": "string"}},
+    "steps":   {"type": "object", "additionalProperties": {"type": "string"}}
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "suite_name": "atenciones_anemia",
+  "dataset": "silver/sien_his/atenciones_anemia.parquet",
+  "expectations": [
+    {"expectation_type": "expect_table_row_count_to_be_between", "kwargs": {"min_value": 1, "max_value": 100000000}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "fecha"}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "codigo_renipress"}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "ubigeo"}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "hemoglobina"}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "hbc_corregida"}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "edad_meses"}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "dx_anemia"}},
+    {"expectation_type": "expect_column_values_to_be_in_set", "kwargs": {"column": "sexo", "value_set": ["M", "F"]}},
+    {"expectation_type": "expect_column_values_to_be_in_set", "kwargs": {"column": "grupo_edad", "value_set": ["menores_5", "ninos_5_11"]}},
+    {"expectation_type": "expect_column_values_to_be_between", "kwargs": {"column": "hemoglobina", "min_value": 3.0, "max_value": 25.0, "mostly": 0.99}},
+    {"expectation_type": "expect_column_values_to_be_between", "kwargs": {"column": "edad_meses", "min_value": 0, "max_value": 144, "mostly": 0.99}},
+    {"expectation_type": "expect_column_values_to_be_in_set", "kwargs": {"column": "departamento", "value_set": ["PUNO", "LORETO", "APURIMAC", "APURÍMAC", "MOQUEGUA"], "mostly": 1.0}}
+  ]
+}

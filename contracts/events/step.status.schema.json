@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://minsa-anemia/contracts/events/step.status.schema.json",
+  "title": "Evento: cambio de estado de un paso del pipeline",
+  "description": "Payload de los eventos <capa>.<started|completed|failed|skipped>.<paso>.",
+  "type": "object",
+  "required": ["step", "status"],
+  "properties": {
+    "step":   {"type": "string", "pattern": "^(bronze|silver|gold|ml)\\.[a-z0-9_]+$"},
+    "status": {"type": "string", "enum": ["started", "completed", "failed", "skipped"]},
+    "worker": {"type": ["string", "null"]},
+    "detail": {"type": ["object", "null"]}
+  }
+}

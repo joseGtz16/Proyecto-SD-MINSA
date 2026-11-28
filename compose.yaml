@@ -1,0 +1,86 @@
+x-airflow-common: &airflow-common
+  build: .
+  environment:
+    - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+    - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
+    - AIRFLOW__CORE__LOAD_EXAMPLES=False
+    - "AIRFLOW__WEBSERVER__SECRET_KEY=${AIRFLOW_SECRET_KEY:?AIRFLOW_SECRET_KEY is required}"
+    - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+    - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+    - AWS_DEFAULT_REGION=${AWS_REGION:-us-east-1}
+    - S3_BUCKET=${S3_BUCKET}
+    - RDS_HOST=${RDS_HOST}
+    - RDS_PORT=${RDS_PORT:-5432}
+    - RDS_DB=${RDS_DB:-minsa_dw}
+    - RDS_USER=${RDS_USER}
+    - RDS_PASSWORD=${RDS_PASSWORD}
+    - SAGEMAKER_ROLE_ARN=${SAGEMAKER_ROLE_ARN}
+    - PYTHONPATH=/opt/airflow:/opt/airflow/src
+    - AIRFLOW__SCHEDULER__PARALLELISM=4
+    - AIRFLOW__WEBSERVER__WORKERS=1
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./src:/opt/airflow/src
+    - ./sql:/opt/airflow/sql
+    - ./logs:/opt/airflow/logs
+    - ./plugins:/opt/airflow/plugins
+  user: "${AIRFLOW_UID:-50000}:0"
+
+services:
+  postgres:
+    image: postgres:13-alpine
+    environment:
+      - POSTGRES_USER=airflow
+      - POSTGRES_PASSWORD=airflow
+      - POSTGRES_DB=airflow
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 5
+
+  airflow-init:
+    <<: *airflow-common
+    command: >
+      bash -c "airflow db migrate &&
+               airflow users create --username admin --firstname Admin --lastname MINSA --role Admin --email admin@minsa.gob.pe --password ${AIRFLOW_ADMIN_PASSWORD:-admin123}"
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres: { condition: service_healthy }
+      airflow-init: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      postgres: { condition: service_healthy }
+      airflow-init: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/airflow.conf:/etc/nginx/conf.d/airflow.conf:ro
+      - /etc/ssl/certs/airflow.crt:/etc/ssl/certs/airflow.crt:ro
+      - /etc/ssl/private/airflow.key:/etc/ssl/private/airflow.key:ro
+    depends_on:
+      - airflow-webserver
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

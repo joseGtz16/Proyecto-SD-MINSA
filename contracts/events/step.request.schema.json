@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://minsa-anemia/contracts/events/step.request.schema.json",
+  "title": "Comando: ejecutar un paso del pipeline",
+  "description": "Payload de los comandos <capa>.request.<paso> (bronze|silver|gold|ml). Se publican desde el outbox del catálogo cuando las dependencias del paso se cumplen.",
+  "type": "object",
+  "required": ["step"],
+  "properties": {
+    "step":       {"type": "string", "pattern": "^(bronze|silver|gold|ml)\\.[a-z0-9_]+$"},
+    "sample":     {"type": "boolean"},
+    "fail_point": {"type": ["string", "null"], "enum": [null, "after_prepare", "after_decision"]}
+  }
+}

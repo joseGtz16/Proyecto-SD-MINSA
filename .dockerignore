@@ -1,0 +1,15 @@
+.env
+.git/
+.github/
+*.md
+.vscode
+logs/
+plugins/
+__pycache__/
+*.pyc
+.venv/
+venv/
+terraform/
+power_bi/
+mobile/
+**/node_modules/

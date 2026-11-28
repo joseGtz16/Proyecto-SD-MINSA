@@ -1,0 +1,10 @@
+{
+  "suite_name": "disponibilidad_eess",
+  "dataset": "silver/digemid/disponibilidad_eess.parquet",
+  "expectations": [
+    {"expectation_type": "expect_table_row_count_to_be_between", "kwargs": {"min_value": 1, "max_value": 100000000}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "codigo_renipress"}},
+    {"expectation_type": "expect_column_values_to_be_between", "kwargs": {"column": "total_productos", "min_value": 1, "max_value": 1000000}},
+    {"expectation_type": "expect_column_values_to_be_between", "kwargs": {"column": "pct_disponibilidad", "min_value": 0, "max_value": 100, "mostly": 0.99}}
+  ]
+}

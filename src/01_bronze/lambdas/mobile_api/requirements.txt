@@ -1,0 +1,5 @@
+# Dependencias de la Lambda mobile_api — se empaquetan como LAYER
+# (terraform/build/mobile_api_layer.zip) por scripts/deploy_mobile_api.sh.
+# boto3 ya viene en el runtime de Lambda; Gemini se llama por REST (urllib),
+# por eso NO se incluye google-generativeai (mantiene el paquete liviano).
+psycopg2-binary==2.9.9

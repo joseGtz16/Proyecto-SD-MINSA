@@ -1,0 +1,130 @@
+name: Deploy Airflow
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+      - 'dags/**'
+      - 'sql/**'
+      - 'scripts/**'
+      - 'Dockerfile'
+      - 'compose.yaml'
+      - 'requirements.txt'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: prod          # requiere aprobación manual del entorno
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Lint + sintaxis
+        run: |
+          pip install ruff
+          ruff check src dags || true
+          python -m compileall -q src dags
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region:            ${{ secrets.AWS_REGION }}
+
+      - name: Build & deploy Bronze Lambdas
+        run: |
+          chmod +x scripts/deploy_lambdas.sh
+          ./scripts/deploy_lambdas.sh --update
+
+
+
+      - name: Deploy to EC2 (Airflow) with rollback
+        uses: appleboy/ssh-action@v1
+        with:
+          host:     ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key:      ${{ secrets.EC2_SSH_KEY }}
+          command_timeout: 25m
+          script: |
+            set -e
+            cd ~/minsa-anemia-data-pipeline
+
+            # compose.yaml usa 'build: .' para los servicios de Airflow (imagen
+            # local, NO se trae de ECR). Antes de reconstruir, guarda la imagen
+            # actual con una tag de rollback real (no cosmética) por si el
+            # health check falla más abajo.
+            for s in airflow-init airflow-webserver airflow-scheduler; do
+              docker tag "minsa-anemia-data-pipeline-${s}:latest" \
+                         "minsa-anemia-data-pipeline-${s}:rollback" 2>/dev/null || true
+            done
+
+            cat > .env << ENVEOF
+            AIRFLOW_UID=50000
+            AIRFLOW_SECRET_KEY=${{ secrets.AIRFLOW_SECRET_KEY }}
+            AIRFLOW_ADMIN_PASSWORD=${{ secrets.AIRFLOW_ADMIN_PASSWORD }}
+            AWS_REGION=${{ secrets.AWS_REGION }}
+            S3_BUCKET=${{ secrets.S3_BUCKET }}
+            RDS_HOST=${{ secrets.RDS_HOST }}
+            RDS_PORT=5439
+            RDS_DB=${{ secrets.RDS_DB }}
+            RDS_USER=${{ secrets.RDS_USER }}
+            RDS_PASSWORD=${{ secrets.RDS_PASSWORD }}
+            DIGEMID_UMBRAL_MESES=${{ secrets.DIGEMID_UMBRAL_MESES }}
+            ANOMALY_SCORE_THRESHOLD=0.1
+            ML_ANEMIA_N_ESTIMATORS=300
+            ML_ANEMIA_MAX_DEPTH=20
+            ML_ANEMIA_MAX_FEATURES=sqrt
+            ML_ANEMIA_MIN_SAMPLES_LEAF=2
+            ML_DIGEMID_N_ESTIMATORS=300
+            ML_DIGEMID_MAX_DEPTH=5
+            ML_DIGEMID_LEARNING_RATE=0.05
+            ML_DIGEMID_SUBSAMPLE=0.8
+            ML_RCF_N_ESTIMATORS=200
+            ML_RCF_CONTAMINATION=0.05
+            ML_RCF_MAX_SAMPLES=256
+            GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+            SAGEMAKER_ROLE_ARN=${{ secrets.SAGEMAKER_ROLE_ARN }}
+            ENVEOF
+
+            git pull origin main
+            docker compose pull nginx postgres
+
+            # Reconstruye la imagen de Airflow EN el EC2 a partir del Dockerfile +
+            # requirements.txt + código recién bajado (dags/src ya están montados
+            # como volumen y se actualizan solos, pero paquetes pip nuevos como
+            # scikit-learn requieren rebuild de imagen).
+            docker compose build airflow-init airflow-webserver airflow-scheduler
+            docker compose up -d --no-deps --force-recreate airflow-webserver airflow-scheduler nginx
+
+            # Health check con reintentos
+            ok=""
+            for i in $(seq 1 15); do
+              sleep 20
+              echo "Intento $i: Evaluando airflow dags list..."
+              docker compose exec -T airflow-webserver airflow dags list || { echo "Fallo dags list"; continue; }
+              echo "Intento $i: Evaluando curl health..."
+              curl -fskv https://localhost/health || { echo "Fallo curl health"; continue; }
+              ok="1"; break
+            done
+
+            if [ -z "$ok" ]; then
+              echo "Health check FALLÓ tras reintentos — logs de los contenedores:"
+              docker compose logs --tail=100 airflow-webserver airflow-scheduler || true
+              echo "Realizando rollback a la imagen anterior..."
+              for s in airflow-init airflow-webserver airflow-scheduler; do
+                docker tag "minsa-anemia-data-pipeline-${s}:rollback" \
+                           "minsa-anemia-data-pipeline-${s}:latest" 2>/dev/null || true
+              done
+              docker compose up -d --no-deps --force-recreate airflow-webserver airflow-scheduler nginx
+              exit 1
+            fi
+
+            echo "Health check OK! Haciendo push de la imagen a ECR para AWS Batch Fargate..."
+            aws ecr get-login-password --region ${{ secrets.AWS_REGION }} | docker login --username AWS --password-stdin ${{ secrets.ECR_REGISTRY }}
+            docker tag "minsa-anemia-data-pipeline-airflow-scheduler:latest" "${{ secrets.ECR_REGISTRY }}/${{ secrets.ECR_REPOSITORY }}:latest"
+            docker push "${{ secrets.ECR_REGISTRY }}/${{ secrets.ECR_REPOSITORY }}:latest"
+
+            docker system prune -f && docker builder prune -f

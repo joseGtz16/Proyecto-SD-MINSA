@@ -1,0 +1,21 @@
+{
+  "name": "minsa-realtime-gateway",
+  "version": "2.0.0",
+  "description": "Gateway WebSocket: puentea eventos AMQP (RabbitMQ) hacia navegadores y la app móvil, con RxJS",
+  "main": "server.js",
+  "type": "commonjs",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "amqplib": "0.10.4",
+    "jose": "5.9.6",
+    "rxjs": "7.8.1",
+    "ws": "8.18.0"
+  }
+}

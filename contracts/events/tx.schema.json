@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://minsa-anemia/contracts/events/tx.schema.json",
+  "title": "Evento: fase del protocolo 2PC",
+  "description": "Payload de tx.2pc.<begin|prepared|decision|committed|aborted|recovered>. Solo informativo (timeline en tiempo real).",
+  "type": "object",
+  "required": ["gid", "phase"],
+  "properties": {
+    "gid":          {"type": "string"},
+    "phase":        {"type": "string", "enum": ["begin", "prepared", "decision", "committed", "aborted", "recovered"]},
+    "decision":     {"type": ["string", "null"], "enum": [null, "commit", "abort"]},
+    "participants": {"type": "array", "items": {"type": "string"}},
+    "step":         {"type": ["string", "null"]}
+  }
+}

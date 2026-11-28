@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://minsa-anemia/contracts/events/silver.partition.schema.json",
+  "title": "Comando: procesar una partición (scatter-gather)",
+  "description": "Una tarea 'map' por archivo Excel de DIGEMID. El último worker en terminar (contador Redis) dispara el 'reduce'.",
+  "type": "object",
+  "required": ["step", "job_id", "key", "index", "total"],
+  "properties": {
+    "step":   {"type": "string", "const": "silver.digemid_detalle"},
+    "job_id": {"type": "string"},
+    "key":    {"type": "string", "description": "Key S3/SeaweedFS del Excel en Bronze."},
+    "index":  {"type": "integer", "minimum": 0},
+    "total":  {"type": "integer", "minimum": 1}
+  }
+}

@@ -1,0 +1,101 @@
+name: Deploy Infra
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths: 
+      - 'terraform/**'
+      - 'src/01_bronze/lambdas/**'
+  push:
+    branches: [ main ]
+    paths: 
+      - 'terraform/**'
+      - 'src/01_bronze/lambdas/**'
+
+jobs:
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Checkov (IaC security scan)
+        uses: bridgecrewio/checkov-action@v12
+        with: { directory: terraform, soft_fail: true }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Build Bronze Lambdas (Generar ZIPs)
+        run: |
+          chmod +x scripts/deploy_lambdas.sh
+          ./scripts/deploy_lambdas.sh
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+
+
+      - name: fmt + validate + plan
+        env:
+          TF_VAR_redshift_admin_password: ${{ secrets.REDSHIFT_PASSWORD }}
+          TF_VAR_redshift_admin_username: ${{ secrets.REDSHIFT_USER }}
+          TF_VAR_ecr_registry:            ${{ secrets.ECR_REGISTRY }}
+          TF_VAR_ecr_repository:          ${{ secrets.ECR_REPOSITORY }}
+          TF_VAR_ec2_key_name:            ${{ secrets.EC2_KEY_NAME }}
+          TF_VAR_ec2_ami_id:              ${{ secrets.EC2_AMI_ID }}
+          TF_VAR_alert_email:             ${{ secrets.ALERT_EMAIL }}
+          TF_VAR_gemini_api_key:            ${{ secrets.GEMINI_API_KEY }}
+          TF_VAR_digemid_umbral_meses:      ${{ secrets.DIGEMID_UMBRAL_MESES }}
+          TF_VAR_anomaly_score_threshold:   ${{ secrets.ANOMALY_SCORE_THRESHOLD }}
+        run: |
+          cd terraform
+          terraform fmt -check -recursive || true
+          terraform init
+          terraform validate
+          terraform plan -no-color
+
+  apply:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: prod          # aprobación manual antes del apply
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Checkov (IaC security scan)
+        uses: bridgecrewio/checkov-action@v12
+        with: { directory: terraform, soft_fail: true }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Build Bronze Lambdas (Generar ZIPs)
+        run: |
+          chmod +x scripts/deploy_lambdas.sh
+          ./scripts/deploy_lambdas.sh
+          chmod +x scripts/deploy_mobile_api.sh
+          ./scripts/deploy_mobile_api.sh
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: apply
+        env:
+          TF_VAR_redshift_admin_password: ${{ secrets.REDSHIFT_PASSWORD }}
+          TF_VAR_redshift_admin_username: ${{ secrets.REDSHIFT_USER }}
+          TF_VAR_ecr_registry:            ${{ secrets.ECR_REGISTRY }}
+          TF_VAR_ecr_repository:          ${{ secrets.ECR_REPOSITORY }}
+          TF_VAR_ec2_key_name:            ${{ secrets.EC2_KEY_NAME }}
+          TF_VAR_ec2_ami_id:              ${{ secrets.EC2_AMI_ID }}
+          TF_VAR_alert_email:             ${{ secrets.ALERT_EMAIL }}
+          TF_VAR_gemini_api_key:            ${{ secrets.GEMINI_API_KEY }}
+          TF_VAR_digemid_umbral_meses:      ${{ secrets.DIGEMID_UMBRAL_MESES }}
+          TF_VAR_anomaly_score_threshold:   ${{ secrets.ANOMALY_SCORE_THRESHOLD }}
+        run: |
+          cd terraform
+          terraform init
+          terraform apply -auto-approve

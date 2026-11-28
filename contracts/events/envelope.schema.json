@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://minsa-anemia/contracts/events/envelope.schema.json",
+  "title": "Sobre de evento/comando MINSA (estilo CloudEvents)",
+  "description": "Todo mensaje que viaja por RabbitMQ (exchanges minsa.events y minsa.commands) usa este sobre. El 'type' coincide con la routing key.",
+  "type": "object",
+  "required": ["event_id", "type", "source", "occurred_at", "schema_version", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id":       {"type": "string", "format": "uuid", "description": "Identificador único; clave de idempotencia de los consumidores."},
+    "type":           {"type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+){1,4}$", "description": "Tipo = routing key, p.ej. bronze.completed.sien_his"},
+    "source":         {"type": "string", "minLength": 1, "description": "Servicio/instancia que emitió el mensaje."},
+    "occurred_at":    {"type": "string", "format": "date-time"},
+    "schema_version": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+    "run_id":         {"type": ["string", "null"], "description": "Corrida del pipeline a la que pertenece (correlación de negocio)."},
+    "correlation_id": {"type": ["string", "null"], "description": "Agrupa todos los mensajes de una misma conversación/saga."},
+    "causation_id":   {"type": ["string", "null"], "description": "event_id del mensaje que causó éste."},
+    "payload":        {"type": "object"}
+  }
+}

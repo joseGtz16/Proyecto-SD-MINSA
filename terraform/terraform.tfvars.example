@@ -1,0 +1,23 @@
+# Copia a terraform.tfvars y completa. NO subas terraform.tfvars al repo.
+aws_region = "us-east-1"
+
+# Bucket de datos EXISTENTE (data source; nunca se recrea)
+existing_data_bucket = "minsa-anemia-data-project-2026"
+
+# SageMaker Studio (opcional; los jobs AutoPilot no lo requieren)
+create_studio_domain = false
+
+# EC2 Airflow
+ec2_key_name     = "minsa-keypair"
+ec2_ami_id       = "ami-XXXXXXXXXXXX"   # Ubuntu 22.04 LTS de tu región
+ssh_allowed_cidr = "0.0.0.0/0"
+
+# Alertas / SES (emails verificados en SES)
+alert_email         = "destinatario@example.com"
+ses_sender_email    = "remitente-verificado@example.com"
+ses_recipient_email = "destinatario@example.com"
+
+# ML v4 / app móvil
+# gemini_api_key mejor por variable de entorno: export TF_VAR_gemini_api_key="..."
+digemid_umbral_meses    = 2
+anomaly_score_threshold = 0.1

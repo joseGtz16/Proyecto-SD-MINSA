@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  minsa.wsdl — Contrato del servicio web SOAP 1.1 (document/literal "wrapped").
+  Servido por services/soap-service en GET /soap?wsdl. La dirección del endpoint
+  (soap:address) se reescribe en tiempo de ejecución con la URL real del servicio.
+-->
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                  xmlns:tns="urn:minsa:anemia:soap:v1"
+                  targetNamespace="urn:minsa:anemia:soap:v1"
+                  name="MinsaAlertas">
+
+  <wsdl:types>
+    <xs:schema targetNamespace="urn:minsa:anemia:soap:v1" elementFormDefault="qualified">
+
+      <!-- ConsultarAlertas -->
+      <xs:element name="ConsultarAlertas">
+        <xs:complexType><xs:sequence>
+          <xs:element name="region" type="xs:string" minOccurs="0"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:complexType name="EstablecimientoAlerta">
+        <xs:sequence>
+          <xs:element name="codigo_renipress" type="xs:string"/>
+          <xs:element name="establecimiento" type="xs:string" minOccurs="0"/>
+          <xs:element name="departamento" type="xs:string" minOccurs="0"/>
+          <xs:element name="periodo" type="xs:string" minOccurs="0"/>
+          <xs:element name="nivel" type="xs:string" minOccurs="0"/>
+          <xs:element name="meses_cobertura_min" type="xs:decimal" minOccurs="0"/>
+          <xs:element name="riesgo_max" type="xs:decimal" minOccurs="0"/>
+          <xs:element name="n_medicamentos" type="xs:int" minOccurs="0"/>
+        </xs:sequence>
+      </xs:complexType>
+      <xs:element name="ConsultarAlertasResponse">
+        <xs:complexType><xs:sequence>
+          <xs:element name="total" type="xs:int"/>
+          <xs:element name="umbral_meses" type="xs:decimal"/>
+          <xs:element name="establecimiento" type="tns:EstablecimientoAlerta" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+
+      <!-- ConsultarPrediccion -->
+      <xs:element name="ConsultarPrediccion">
+        <xs:complexType><xs:sequence>
+          <xs:element name="modelo" type="xs:string"/>
+          <xs:element name="region" type="xs:string" minOccurs="0"/>
+          <xs:element name="periodo" type="xs:string" minOccurs="0"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:complexType name="Prediccion">
+        <xs:sequence>
+          <xs:element name="codigo_renipress" type="xs:string" minOccurs="0"/>
+          <xs:element name="establecimiento" type="xs:string" minOccurs="0"/>
+          <xs:element name="departamento" type="xs:string" minOccurs="0"/>
+          <xs:element name="periodo" type="xs:string" minOccurs="0"/>
+          <xs:element name="prediccion" type="xs:string" minOccurs="0"/>
+          <xs:element name="score" type="xs:decimal" minOccurs="0"/>
+        </xs:sequence>
+      </xs:complexType>
+      <xs:element name="ConsultarPrediccionResponse">
+        <xs:complexType><xs:sequence>
+          <xs:element name="modelo" type="xs:string"/>
+          <xs:element name="total" type="xs:int"/>
+          <xs:element name="prediccion" type="tns:Prediccion" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+
+      <!-- ConsultarStock -->
+      <xs:element name="ConsultarStock">
+        <xs:complexType><xs:sequence>
+          <xs:element name="codigo_renipress" type="xs:string"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:complexType name="StockMedicamento">
+        <xs:sequence>
+          <xs:element name="codigo_med" type="xs:string"/>
+          <xs:element name="nombre_med" type="xs:string" minOccurs="0"/>
+          <xs:element name="categoria_med" type="xs:string" minOccurs="0"/>
+          <xs:element name="periodo" type="xs:string" minOccurs="0"/>
+          <xs:element name="stock_total" type="xs:decimal" minOccurs="0"/>
+          <xs:element name="meses_cobertura" type="xs:decimal" minOccurs="0"/>
+          <xs:element name="indicador" type="xs:string" minOccurs="0"/>
+        </xs:sequence>
+      </xs:complexType>
+      <xs:element name="ConsultarStockResponse">
+        <xs:complexType><xs:sequence>
+          <xs:element name="codigo_renipress" type="xs:string"/>
+          <xs:element name="medicamento" type="tns:StockMedicamento" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+    </xs:schema>
+  </wsdl:types>
+
+  <wsdl:message name="ConsultarAlertasIn"><wsdl:part name="parameters" element="tns:ConsultarAlertas"/></wsdl:message>
+  <wsdl:message name="ConsultarAlertasOut"><wsdl:part name="parameters" element="tns:ConsultarAlertasResponse"/></wsdl:message>
+  <wsdl:message name="ConsultarPrediccionIn"><wsdl:part name="parameters" element="tns:ConsultarPrediccion"/></wsdl:message>
+  <wsdl:message name="ConsultarPrediccionOut"><wsdl:part name="parameters" element="tns:ConsultarPrediccionResponse"/></wsdl:message>
+  <wsdl:message name="ConsultarStockIn"><wsdl:part name="parameters" element="tns:ConsultarStock"/></wsdl:message>
+  <wsdl:message name="ConsultarStockOut"><wsdl:part name="parameters" element="tns:ConsultarStockResponse"/></wsdl:message>
+
+  <wsdl:portType name="MinsaAlertasPortType">
+    <wsdl:operation name="ConsultarAlertas">
+      <wsdl:input message="tns:ConsultarAlertasIn"/><wsdl:output message="tns:ConsultarAlertasOut"/>
+    </wsdl:operation>
+    <wsdl:operation name="ConsultarPrediccion">
+      <wsdl:input message="tns:ConsultarPrediccionIn"/><wsdl:output message="tns:ConsultarPrediccionOut"/>
+    </wsdl:operation>
+    <wsdl:operation name="ConsultarStock">
+      <wsdl:input message="tns:ConsultarStockIn"/><wsdl:output message="tns:ConsultarStockOut"/>
+    </wsdl:operation>
+  </wsdl:portType>
+
+  <wsdl:binding name="MinsaAlertasBinding" type="tns:MinsaAlertasPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="ConsultarAlertas">
+      <soap:operation soapAction="urn:minsa:anemia:soap:v1#ConsultarAlertas"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="ConsultarPrediccion">
+      <soap:operation soapAction="urn:minsa:anemia:soap:v1#ConsultarPrediccion"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="ConsultarStock">
+      <soap:operation soapAction="urn:minsa:anemia:soap:v1#ConsultarStock"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+
+  <wsdl:service name="MinsaAlertasService">
+    <wsdl:port name="MinsaAlertasPort" binding="tns:MinsaAlertasBinding">
+      <soap:address location="http://localhost/soap"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

@@ -1,0 +1,22 @@
+# Autoescalado horizontal de la capa Silver (requiere metrics-server).
+# El scatter-gather reparte las particiones DIGEMID entre todas las réplicas que existan:
+# más pods = más "maps" en paralelo, sin cambiar código (transparencia de replicación).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: silver-worker
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: silver-worker
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 120

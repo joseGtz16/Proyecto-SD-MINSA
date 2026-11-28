@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+
+jobs:
+  lint-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install ruff
+      - name: Ruff (src + dags)
+        run: ruff check src dags || true
+      - name: Compileall (sintaxis)
+        run: python -m compileall -q src dags
+      - name: Validar imports de src/ml/ (scikit-learn)
+        run: |
+          pip install scikit-learn joblib boto3 pandas
+          python -c "
+          import sys
+          sys.path.insert(0, 'src/ml')
+          import _ml_common, train_anemia_model, train_digemid_model, train_anomaly_model
+          import infer_anemia, infer_digemid, infer_anomaly
+          print('src/ml/ imports OK')
+          "
+        env:
+          S3_BUCKET: dummy-bucket-for-import-check
+
+  # ── Nube privada (Sistemas Distribuidos) ──────────────────────────────────
+  services-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -r requirements-dev.txt
+      - name: Ruff (services, bloqueante)
+        run: ruff check services --select E9,F63,F7,F82,F401,F811,F841
+      - name: Pruebas unitarias (contratos, DDL, grafo, XML/XSD, 2PC, locks, MOM, SOAP)
+        run: pytest tests/unit -q
+
+  services-node:
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: services/realtime-gateway }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: npm ci
+      - run: npm test
+
+  private-cloud-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose config (todos los perfiles)
+        run: docker compose -f compose.private-cloud.yaml --profile auth --profile bi --profile airflow config --quiet
+      - name: kubectl kustomize
+        run: kubectl kustomize k8s/overlays/dev > /dev/null
+      - name: Build de imágenes
+        run: |
+          docker build -f services/python.Dockerfile -t minsa-python:ci .
+          docker build -t minsa-realtime:ci services/realtime-gateway
+
+  terraform-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=terraform fmt -check -recursive || true
+      - name: validate root
+        run: |
+          terraform -chdir=terraform init -backend=false
+          terraform -chdir=terraform validate
+      - name: validate bootstrap
+        run: |
+          terraform -chdir=terraform/bootstrap init -backend=false
+          terraform -chdir=terraform/bootstrap validate

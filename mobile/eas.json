@@ -1,0 +1,28 @@
+{
+  "cli": {
+    "version": ">= 5.9.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "preview": {
+      "android": {
+        "buildType": "apk"
+      },
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://b0qvwwvudd.execute-api.us-east-1.amazonaws.com/prod"
+      }
+    },
+    "production": {
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://b0qvwwvudd.execute-api.us-east-1.amazonaws.com/prod"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

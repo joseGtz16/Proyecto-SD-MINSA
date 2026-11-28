@@ -1,0 +1,11 @@
+# Dependencias de la app Streamlit LOCAL — NO van al requirements.txt
+# principal del proyecto Docker (Airflow). Instalar con:
+#     pip install -r src/streamlit/requirements.txt
+streamlit>=1.37
+plotly>=5.22
+pandas>=2.0
+psycopg2-binary>=2.9
+google-genai
+pydeck>=0.9
+reportlab>=4.0
+requests>=2.31

@@ -1,0 +1,19 @@
+# Nube privada sobre Kubernetes (Docker Desktop / kind / minikube).
+#   kubectl apply -k k8s/overlays/dev
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: minsa
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: minsa-anemia
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - config.yaml
+  - infra-postgres.yaml
+  - infra-messaging.yaml
+  - infra-storage.yaml
+  - workers.yaml
+  - apis.yaml
+  - hpa.yaml
+  - ingress.yaml

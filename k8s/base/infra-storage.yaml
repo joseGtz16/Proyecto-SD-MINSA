@@ -1,0 +1,95 @@
+# Almacenamiento de objetos con API S3 (equivalente privado de Amazon S3): SeaweedFS.
+# Sistema de archivos distribuido: master (ubicación de volúmenes), volume servers
+# (datos), filer (espacio de nombres) y gateway S3. Aquí en un solo pod para la demo;
+# en producción cada rol escala por separado (StatefulSets de master y volume).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: seaweedfs-s3
+data:
+  s3.json: |
+    {"identities": [{"name": "minsa",
+      "credentials": [{"accessKey": "minsa", "secretKey": "minsa-secret"}],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: seaweedfs
+spec:
+  serviceName: seaweedfs-hl
+  replicas: 1
+  selector:
+    matchLabels: { app: seaweedfs }
+  template:
+    metadata:
+      labels: { app: seaweedfs }
+    spec:
+      containers:
+        - name: seaweedfs
+          image: chrislusf/seaweedfs:3.80
+          # -ip: identidad estable del pod vía el Service headless (resuelve a la IP del pod,
+          # no a una ClusterIP virtual, y existe antes de estar Ready). Ver seaweedfs-hl abajo.
+          args: ["server", "-dir=/data", "-ip=seaweedfs-0.seaweedfs-hl", "-ip.bind=0.0.0.0",
+                 "-master.volumeSizeLimitMB=1024",
+                 "-volume.max=50", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json"]
+          ports:
+            - { name: s3, containerPort: 8333 }
+            - { name: master, containerPort: 9333 }
+            - { name: filer, containerPort: 8888 }
+            - { name: volume, containerPort: 8080 }
+            - { name: master-grpc, containerPort: 19333 }
+            - { name: volume-grpc, containerPort: 18080 }
+            - { name: filer-grpc, containerPort: 18888 }
+          readinessProbe:
+            tcpSocket: { port: 8333 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: s3-config, mountPath: /etc/seaweedfs }
+      volumes:
+        - name: s3-config
+          configMap: { name: seaweedfs-s3 }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 10Gi } }
+---
+# Service headless: da al pod el DNS estable seaweedfs-0.seaweedfs-hl. publishNotReadyAddresses
+# rompe el interbloqueo de arranque: master/volume/filer se descubren entre sí ANTES de que el
+# pod pase la readiness (un ClusterIP solo enruta a pods Ready, y el pod no llega a Ready sin ellos).
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs-hl
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: seaweedfs }
+  ports:
+    - { name: master, port: 9333 }
+    - { name: master-grpc, port: 19333 }
+    - { name: volume, port: 8080 }
+    - { name: volume-grpc, port: 18080 }
+    - { name: filer, port: 8888 }
+    - { name: filer-grpc, port: 18888 }
+---
+# Service de clientes (API S3): http://seaweedfs:8333
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs
+spec:
+  selector: { app: seaweedfs }
+  ports:
+    - { name: s3, port: 8333, targetPort: 8333 }
+    - { name: master, port: 9333, targetPort: 9333 }
+    - { name: filer, port: 8888, targetPort: 8888 }
+    - { name: volume, port: 8080, targetPort: 8080 }
+    - { name: master-grpc, port: 19333, targetPort: 19333 }
+    - { name: volume-grpc, port: 18080, targetPort: 18080 }
+    - { name: filer-grpc, port: 18888, targetPort: 18888 }

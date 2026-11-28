@@ -1,0 +1,112 @@
+# Workers del pipeline (consumidores AMQP). Sin Service: no reciben tráfico entrante,
+# solo consumen de RabbitMQ. Escalan horizontalmente (competing consumers).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: ingest-worker }
+  template:
+    metadata:
+      labels: { app: ingest-worker, layer: bronze }
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: worker
+          image: minsa-python:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "services/ingest-worker/main.py"]
+          envFrom:
+            - configMapRef: { name: minsa-config }
+            - secretRef: { name: minsa-secrets }
+          ports: [{ name: health, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /health, port: health }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health, port: health }, periodSeconds: 20, failureThreshold: 6 }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 2Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: silver-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: silver-worker }
+  template:
+    metadata:
+      labels: { app: silver-worker, layer: silver }
+    spec:
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: worker
+          image: minsa-python:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "services/silver-worker/main.py"]
+          envFrom:
+            - configMapRef: { name: minsa-config }
+            - secretRef: { name: minsa-secrets }
+          ports: [{ name: health, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /health, port: health }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health, port: health }, periodSeconds: 20, failureThreshold: 6 }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }    # base del cálculo del HPA
+            limits: { cpu: "2", memory: 4Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gold-loader
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: gold-loader }
+  template:
+    metadata:
+      labels: { app: gold-loader, layer: gold }
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: worker
+          image: minsa-python:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "services/gold-loader/main.py"]
+          envFrom:
+            - configMapRef: { name: minsa-config }
+            - secretRef: { name: minsa-secrets }
+          ports: [{ name: health, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /health, port: health }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health, port: health }, periodSeconds: 20, failureThreshold: 6 }
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 3Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ml-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: ml-worker }
+  template:
+    metadata:
+      labels: { app: ml-worker, layer: ml }
+    spec:
+      containers:
+        - name: worker
+          image: minsa-python:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "services/ml-worker/main.py"]
+          envFrom:
+            - configMapRef: { name: minsa-config }
+            - secretRef: { name: minsa-secrets }
+          ports: [{ name: health, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /health, port: health }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health, port: health }, periodSeconds: 20, failureThreshold: 6 }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { memory: 4Gi }

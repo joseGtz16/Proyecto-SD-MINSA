@@ -1,0 +1,12 @@
+{
+  "suite_name": "stock_medicamentos",
+  "dataset": "silver/digemid/stock_medicamentos.parquet",
+  "expectations": [
+    {"expectation_type": "expect_table_row_count_to_be_between", "kwargs": {"min_value": 1, "max_value": 100000000}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "codigo_renipress"}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "codigo_med"}},
+    {"expectation_type": "expect_column_values_to_be_in_set", "kwargs": {"column": "categoria_med", "value_set": ["Hierro", "Acido Folico", "Zinc", "Vitamina A", "Multimicronutrientes", "Otro"]}},
+    {"expectation_type": "expect_column_values_to_be_between", "kwargs": {"column": "stock_total", "min_value": 0, "max_value": 100000000, "mostly": 0.99}},
+    {"expectation_type": "expect_column_values_to_be_between", "kwargs": {"column": "precio_unitario", "min_value": 0, "max_value": 100000, "mostly": 0.99}}
+  ]
+}

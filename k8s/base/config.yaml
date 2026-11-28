@@ -1,0 +1,52 @@
+# Configuración compartida. En Kubernetes los nombres de servicio se resuelven por el
+# DNS del clúster (CoreDNS): "rabbitmq" -> rabbitmq.minsa.svc.cluster.local. Consul
+# agrega encima el registro por capacidades (tags) y health checks propios.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: minsa-config
+data:
+  DEPLOY_TARGET: private
+  S3_BUCKET: minsa-anemia-data-project-2026
+  AWS_ENDPOINT_URL_S3: http://seaweedfs:8333
+  AWS_DEFAULT_REGION: us-east-1
+  AWS_CONFIG_FILE: /etc/minsa/aws/config
+  CONSUL_HTTP_ADDR: consul:8500
+  REDIS_URL: redis://redis:6379/0
+  DW_HOST: postgres-dw
+  DW_PORT: "5432"
+  DW_NAME: minsa_dw
+  DW_USER: minsa
+  DW_SSLMODE: disable
+  DW_DIALECT: postgres
+  GOLD_TRUNCATE_SHARED_DIMS: "false"
+  REDSHIFT_HOST: postgres-dw
+  REDSHIFT_PORT: "5432"
+  REDSHIFT_DB: minsa_dw
+  REDSHIFT_USER: minsa
+  SAMPLE_MODE: "true"
+  DIGEMID_DETALLE_PERIODOS: all
+  DIGEMID_DETALLE_MAX_PERIODOS: "4"
+  SIEN_ANIOS: "2025"
+  GE_THRESHOLD: "0.9"
+  AUTH_ENABLED: "false"
+---
+# Credenciales de DEMOSTRACIÓN. En un entorno real: Sealed Secrets / External Secrets
+# (p.ej. sincronizado desde AWS Secrets Manager en la nube híbrida).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minsa-secrets
+type: Opaque
+stringData:
+  AWS_ACCESS_KEY_ID: minsa
+  AWS_SECRET_ACCESS_KEY: minsa-secret
+  POSTGRES_USER: minsa
+  POSTGRES_PASSWORD: minsa
+  DW_PASSWORD: minsa
+  REDSHIFT_PASSWORD: minsa
+  RABBITMQ_DEFAULT_USER: minsa
+  RABBITMQ_DEFAULT_PASS: minsa
+  AMQP_URL: amqp://minsa:minsa@rabbitmq:5672/%2F
+  CATALOG_DSN: postgresql://minsa:minsa@postgres-catalog:5432/minsa_catalog
+  GEMINI_API_KEY: ""
