@@ -165,7 +165,7 @@ services:
     restart: unless-stopped
 
   consul:
-    image: hashicorp/consul:1.19.2
+    image: hashicorp/consul:2.1.0
     command: agent -dev -client=0.0.0.0 -ui -log-level=warn
     environment:
       GOMEMLIMIT: 128MiB
