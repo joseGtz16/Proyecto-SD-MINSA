@@ -143,8 +143,23 @@ def run(cmd: list[str], stdin: str | None = None, timeout: int = 1800) -> subpro
                                        p.stderr.decode("utf-8", "replace"))
 
 
+_BUILT: set[str] = set()
+
+
+def _ensure_built(service: str) -> None:
+    """Construye la imagen de la herramienta ANTES de usarla (en CI no existe). Asi el `run` posterior,
+    que recibe datos por stdin, no mezcla su salida con la del build."""
+    if service in _BUILT or service not in ("python",):
+        return
+    p = run([*COMPOSE_TOOLS, "build", service])
+    if p.returncode != 0:
+        raise RuntimeError(f"no se pudo construir la imagen de herramientas '{service}': {_tail(p.stderr + p.stdout)}")
+    _BUILT.add(service)
+
+
 def tool(service: str, entrypoint: str, *args: str, stdin: str | None = None, extra: list[str] | None = None,
          timeout: int = 1800) -> subprocess.CompletedProcess:
+    _ensure_built(service)
     cmd = [*COMPOSE_TOOLS, "run", "--rm", "-T", *(extra or []), "--entrypoint", entrypoint, service, *args]
     return run(cmd, stdin=stdin, timeout=timeout)
 
@@ -198,7 +213,11 @@ def step_syntax(ctx) -> list[Result]:
     p = tool("python", "python", "scripts/check_syntax.py", stdin="\n".join(targets))
     if p.returncode != 0:
         return [Result("<proyecto>", "syntax", FAIL, _tail(p.stderr))]
-    return [Result(r["file"], r["validator"], PASS if r["ok"] else FAIL, r["detail"]) for r in json.loads(p.stdout)]
+    try:
+        data = json.loads(p.stdout[p.stdout.index("["):p.stdout.rindex("]") + 1])
+    except ValueError:
+        return [Result("<proyecto>", "syntax", FAIL, f"salida no JSON. stdout={p.stdout[:200]!r} stderr={_tail(p.stderr)}")]
+    return [Result(r["file"], r["validator"], PASS if r["ok"] else FAIL, r["detail"]) for r in data]
 
 
 def step_ruff(ctx) -> list[Result]:
