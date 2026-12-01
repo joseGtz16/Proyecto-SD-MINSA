@@ -36,6 +36,7 @@ class DecisionDB:
     """Tabla tx_decisions en memoria."""
     def __init__(self):
         self.decisions = {}
+        self.advisory_held = False          # pg_try_advisory_lock de la recuperacion
 
     def execute(self, sql, params, cur):
         s = sql.strip().upper()
@@ -45,6 +46,12 @@ class DecisionDB:
         elif s.startswith("SELECT DECISION"):
             d = self.decisions.get(params[0])
             cur._rows = [(d,)] if d else []
+        elif "PG_TRY_ADVISORY_LOCK" in s:
+            cur._rows = [(not self.advisory_held,)]
+            self.advisory_held = True
+        elif "PG_ADVISORY_UNLOCK" in s:
+            self.advisory_held = False
+            cur._rows = [(True,)]
 
 
 class FakeConn:
@@ -196,3 +203,105 @@ def test_recover_aplica_decision_y_presuncion_de_aborto():
     assert actions == {("commit", "minsa:a"), ("rollback", "minsa:b")}
     assert decisions.decisions["minsa:b"] == "abort"
     assert {r["gid"] for r in resolved} == {"minsa:a", "minsa:b"}
+
+
+# ── Robustez: fallos a mitad de camino ───────────────────────────────────────
+
+class ConnQueFallaAlRevertir(FakeConn):
+    def tpc_rollback(self, xid=None):
+        raise RuntimeError("conexion caida")
+
+
+def test_si_un_participante_falla_al_revertir_los_demas_se_revierten_igual_y_se_registra_abort():
+    """Antes, el primer tpc_rollback que lanzaba dejaba a los demas con la transaccion abierta, sin 'abort' registrado
+    y enmascaraba el error original."""
+    journal, decisions = [], DecisionDB()
+    dw = ConnQueFallaAlRevertir("dw", journal)
+    cat = FakeConn("catalog", journal)
+    coord = TwoPhaseCoordinator({"dw": dw, "catalog": cat},
+                                lambda: FakeConn("decision-log", journal, db=decisions), "test")
+
+    def trabajo(cursors, gid):
+        raise ValueError("fallo de negocio")
+    with pytest.raises(ValueError, match="fallo de negocio"):          # el error ORIGINAL no se enmascara
+        coord.execute("t", trabajo)
+    assert ("rollback", "catalog", None) in journal, "el segundo participante se revierte aunque el primero falle"
+    assert list(decisions.decisions.values()) == ["abort"]
+
+
+class ConnQueFallaAlIniciar(FakeConn):
+    def tpc_begin(self, xid):
+        raise RuntimeError("no se puede iniciar")
+
+
+def test_si_falla_el_begin_del_segundo_participante_se_revierte_el_primero():
+    journal, decisions = [], DecisionDB()
+    dw = FakeConn("dw", journal)
+    cat = ConnQueFallaAlIniciar("catalog", journal)
+    coord = TwoPhaseCoordinator({"dw": dw, "catalog": cat},
+                                lambda: FakeConn("decision-log", journal, db=decisions), "test")
+    with pytest.raises(RuntimeError, match="no se puede iniciar"):
+        coord.execute("t", lambda cursors, gid: None)
+    assert ("rollback", "dw", None) in journal, "el primero habia iniciado: no puede quedar con la transaccion abierta"
+    assert not any(j[0] == "prepare" for j in journal)
+
+
+def test_un_fallo_al_marcar_la_decision_completada_no_convierte_en_error_una_transaccion_confirmada():
+    """Los dos participantes ya confirmaron: lanzar aqui haria reintentar y fallar un paso que SI se completo."""
+    journal, decisions = [], DecisionDB()
+    coord, phases = _coord(journal, decisions)
+    fabrica_original = coord.decision_conn_factory
+    registrado = coord._record
+    estado = {"commit_decidido": False}
+
+    def fabrica():
+        if estado["commit_decidido"]:
+            raise RuntimeError("catalogo caido")           # la BD de decisiones cae DESPUES de decidir 'commit'
+        return fabrica_original()
+
+    def record(gid, decision):
+        resultado = registrado(gid, decision)
+        estado["commit_decidido"] = decision == "commit"
+        return resultado
+
+    coord.decision_conn_factory, coord._record = fabrica, record
+    assert coord.execute("t", lambda cursors, gid: 7) == 7             # no lanza
+    assert phases[-1] == "committed"
+    assert sum(1 for j in journal if j[0] == "commit") == 2, "los dos participantes SI confirmaron"
+
+
+# ── Recuperacion: una transaccion problematica y concurrencia entre replicas ──
+
+class ConnQueFallaConUnaXid(FakeConn):
+    def tpc_rollback(self, xid=None):
+        if xid is not None and xid.gtrid == "minsa:mala":
+            raise RuntimeError("esta xid no se puede revertir")
+        super().tpc_rollback(xid)
+
+
+def test_recover_un_fallo_con_una_xid_no_impide_recuperar_las_demas():
+    journal, decisions = [], DecisionDB()
+    old = datetime.now(timezone.utc) - timedelta(minutes=5)
+    dw = ConnQueFallaConUnaXid("dw", journal)
+    dw.prepared_xids = [Xid(FORMAT_ID, "minsa:mala", "dw", old), Xid(FORMAT_ID, "minsa:buena", "dw", old)]
+    resolved = recover({"dw": lambda: dw}, lambda: FakeConn("decision-log", journal, db=decisions), "test")
+    assert [r["gid"] for r in resolved] == ["minsa:buena"], "la xid problematica se omite y la otra se resuelve"
+    assert ("rollback", "dw", "minsa:buena") in journal
+
+
+def test_recover_si_otra_replica_ya_esta_recuperando_no_hace_nada():
+    """pg_try_advisory_lock: dos replicas del gold-loader no resuelven la misma xid a la vez."""
+    journal, decisions = [], DecisionDB()
+    decisions.advisory_held = True                                  # otra replica tiene el lock
+    old = datetime.now(timezone.utc) - timedelta(minutes=5)
+    dw = FakeConn("dw", journal)
+    dw.prepared_xids = [Xid(FORMAT_ID, "minsa:x", "dw", old)]
+    assert recover({"dw": lambda: dw}, lambda: FakeConn("decision-log", journal, db=decisions), "test") == []
+    assert not any(j[0] in ("commit", "rollback") for j in journal)
+
+
+def test_recover_libera_el_advisory_lock_al_terminar():
+    journal, decisions = [], DecisionDB()
+    dw = FakeConn("dw", journal)
+    recover({"dw": lambda: dw}, lambda: FakeConn("decision-log", journal, db=decisions), "test")
+    assert decisions.advisory_held is False

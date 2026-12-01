@@ -28,7 +28,7 @@ def main() -> None:
     history = HistoryPlugin()
     client = Client(f"{args.url}?wsdl", plugins=[history])
     service = client.create_service("{urn:minsa:anemia:soap:v1}MinsaAlertasBinding", args.url)
-    print("Operaciones del WSDL:", [op for op in client.service._binding._operations])
+    print("Operaciones del WSDL:", list(client.service._binding._operations))
 
     alertas = service.ConsultarAlertas(region=args.region)
     print(f"\nConsultarAlertas(region={args.region!r}) -> total={alertas.total}, "

@@ -35,6 +35,16 @@ variable "redshift_admin_password" {
   sensitive   = true
   description = "Password admin de Redshift (pásalo por TF_VAR_redshift_admin_password)."
 }
+variable "redshift_base_capacity" {
+  type        = number
+  default     = 4
+  description = "RPU base de Redshift Serverless (mínimo 4 en us-east-1; ~$1.50/h de consulta activa)."
+}
+variable "redshift_max_capacity" {
+  type        = number
+  default     = 8
+  description = "Tope de RPU del autoescalado (múltiplo de 8); acota el costo máximo por hora."
+}
 
 # ── Silver: AWS Batch + Fargate (job definitions usan la imagen de ECR) ──
 variable "ecr_registry" {
@@ -54,6 +64,19 @@ variable "create_studio_domain" {
 }
 
 # ── EC2 Airflow ──
+# Docker en la EC2 de Airflow: versiones verificadas con `apt-cache madison` en Ubuntu 22.04 (jammy).
+variable "docker_ce_version" {
+  type    = string
+  default = "5:29.9.3-1~ubuntu.22.04~jammy"
+}
+variable "containerd_version" {
+  type    = string
+  default = "2.4.2-4~ubuntu.22.04~jammy"
+}
+variable "docker_compose_plugin_version" {
+  type    = string
+  default = "5.8.1-1~ubuntu.22.04~jammy"
+}
 variable "ec2_instance_type" {
   type    = string
   default = "t3.medium"

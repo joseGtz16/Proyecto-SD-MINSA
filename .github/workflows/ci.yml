@@ -1,83 +1,93 @@
 name: CI
 
+# Corre el MISMO orquestador que en local (scripts/validate.py): cada herramienta va en su contenedor,
+# fijado por digest (tools/docker-compose.tools.yml). Lo que pasa en tu PC es lo que pasa aqui.
+#
+#   fast      sintaxis por archivo, EOL del indice, ruff, secretos, cobertura de validadores
+#   pr        + tipos, pruebas unitarias, Node, Terraform, compose, K8s, nginx, workflows, DAG, app movil
+#   builds    construye las 3 imagenes Docker (incluida la de Airflow, que antes nunca se validaba)
+#   selftest  siembra defectos conocidos y comprueba que cada puerta los detecta
+#
+# Es reutilizable: deploy_infra.yml y deploy_airflow.yml lo invocan y dependen de el (`needs: ci`).
 on:
-  pull_request:
-    branches: [ main ]
   push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Solo corre el orquestador (biblioteca estandar); las herramientas van en contenedores.
+  ORQUESTADOR_PYTHON: "3.12"
 
 jobs:
-  lint-python:
+  fast:
+    name: Fast
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.11" }
-      - run: pip install ruff
-      - name: Ruff (src + dags)
-        run: ruff check src dags || true
-      - name: Compileall (sintaxis)
-        run: python -m compileall -q src dags
-      - name: Validar imports de src/ml/ (scikit-learn)
-        run: |
-          pip install scikit-learn joblib boto3 pandas
-          python -c "
-          import sys
-          sys.path.insert(0, 'src/ml')
-          import _ml_common, train_anemia_model, train_digemid_model, train_anomaly_model
-          import infer_anemia, infer_digemid, infer_anomaly
-          print('src/ml/ imports OK')
-          "
-        env:
-          S3_BUCKET: dummy-bucket-for-import-check
+        with:
+          python-version: ${{ env.ORQUESTADOR_PYTHON }}
+      - name: validate fast
+        run: python scripts/validate.py fast --report validation-fast.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-fast
+          path: validation-fast.md
+          retention-days: 14
 
-  # ── Nube privada (Sistemas Distribuidos) ──────────────────────────────────
-  services-python:
+  pr:
+    name: PR (tipos, pruebas, IaC, manifiestos)
+    needs: fast
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.11" }
-      - run: pip install -r requirements-dev.txt
-      - name: Ruff (services, bloqueante)
-        run: ruff check services --select E9,F63,F7,F82,F401,F811,F841
-      - name: Pruebas unitarias (contratos, DDL, grafo, XML/XSD, 2PC, locks, MOM, SOAP)
-        run: pytest tests/unit -q
+        with:
+          python-version: ${{ env.ORQUESTADOR_PYTHON }}
+      - name: validate pr
+        run: python scripts/validate.py pr --skip-builds --report validation-pr.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-pr
+          path: validation-pr.md
+          retention-days: 14
 
-  services-node:
+  builds:
+    name: Build de imagenes
+    needs: fast
     runs-on: ubuntu-latest
-    defaults:
-      run: { working-directory: services/realtime-gateway }
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: "20" }
-      - run: npm ci
-      - run: npm test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.ORQUESTADOR_PYTHON }}
+      - name: validate builds
+        run: python scripts/validate.py builds
 
-  private-cloud-manifests:
+  selftest:
+    name: Autoprueba de las puertas
+    needs: fast
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: docker compose config (todos los perfiles)
-        run: docker compose -f compose.private-cloud.yaml --profile auth --profile bi --profile airflow config --quiet
-      - name: kubectl kustomize
-        run: kubectl kustomize k8s/overlays/dev > /dev/null
-      - name: Build de imágenes
-        run: |
-          docker build -f services/python.Dockerfile -t minsa-python:ci .
-          docker build -t minsa-realtime:ci services/realtime-gateway
-
-  terraform-validate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-      - run: terraform -chdir=terraform fmt -check -recursive || true
-      - name: validate root
-        run: |
-          terraform -chdir=terraform init -backend=false
-          terraform -chdir=terraform validate
-      - name: validate bootstrap
-        run: |
-          terraform -chdir=terraform/bootstrap init -backend=false
-          terraform -chdir=terraform/bootstrap validate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.ORQUESTADOR_PYTHON }}
+      - name: validate selftest
+        run: python scripts/validate.py selftest

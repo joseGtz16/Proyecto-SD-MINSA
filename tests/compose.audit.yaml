@@ -1,0 +1,20 @@
+# Override para las pruebas de integracion AISLADAS.
+#
+#   docker compose -p minsa-audit -f compose.private-cloud.yaml -f tests/compose.audit.yaml up -d --wait <servicios>
+#
+# - El proyecto se llama `minsa-audit`: sus contenedores, red y volumenes (minsa-audit_*) son DISTINTOS de los de
+#   tu stack habitual. Ningun dato tuyo se toca.
+# - No se publica NINGUN puerto al host (`ports: !reset []`, Compose >= 2.24): no choca con un stack en marcha.
+#   Las pruebas se ejecutan desde un contenedor unido a la red del proyecto (minsa-audit_default).
+services:
+  seaweedfs:         { ports: !reset [] }
+  postgres-dw:       { ports: !reset [] }
+  postgres-catalog:  { ports: !reset [] }
+  rabbitmq:          { ports: !reset [] }
+  consul:            { ports: !reset [] }
+  api-service:       { ports: !reset [] }
+  realtime-gateway:  { ports: !reset [] }
+  gateway:           { ports: !reset [] }
+  keycloak:          { ports: !reset [] }
+  airflow:           { ports: !reset [] }
+  streamlit:         { ports: !reset [] }

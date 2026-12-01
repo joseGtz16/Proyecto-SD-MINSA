@@ -1,0 +1,61 @@
+# Actualizaciones automaticas de dependencias, imagenes y acciones. Agrupadas y limitadas para no inundar de PR.
+version: 2
+
+updates:
+  # --- Python ---
+  - package-ecosystem: pip
+    directory: /services                 # services/requirements.txt (imagen unica de los microservicios)
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      python-servicios: { patterns: ["*"] }
+  - package-ecosystem: pip
+    directory: /                         # requirements.txt (Airflow/Batch) y requirements-dev.txt
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      python-airflow: { patterns: ["*"] }
+  - package-ecosystem: pip
+    directory: /src/streamlit
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+
+  # --- Node ---
+  - package-ecosystem: npm
+    directory: /services/realtime-gateway
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /mobile                   # usa yarn.lock; el ecosistema npm lo cubre
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+
+  # --- GitHub Actions ---
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+
+  # --- Imagenes de contenedores ---
+  - package-ecosystem: docker
+    directory: /                         # Dockerfile (Airflow)
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /services/realtime-gateway
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /tools/python             # base de la imagen de herramientas (fijada por digest)
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directory: /tools                    # tools/docker-compose.tools.yml: UNA imagen por herramienta, tag + digest
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directory: /                         # compose.yaml (Airflow en EC2)
+    schedule: { interval: weekly }
+
+  # --- Infraestructura ---
+  - package-ecosystem: terraform
+    directory: /terraform
+    schedule: { interval: weekly }
+  - package-ecosystem: terraform
+    directory: /terraform/bootstrap
+    schedule: { interval: weekly }

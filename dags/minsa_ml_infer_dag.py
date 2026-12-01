@@ -69,7 +69,7 @@ def _notify_infer_summary(**context):
             response = s3.get_object(Bucket=S3_BUCKET, Key=key)
             data = json.loads(response["Body"].read().decode("utf-8"))
             resumen[m] = data
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- dato opcional del resumen: leerlo mal no debe impedir el aviso
             print(f"No se pudieron leer métricas de inferencia para {m}: {e}")
             resumen[m] = {"filas": 0, "error": str(e)}
 

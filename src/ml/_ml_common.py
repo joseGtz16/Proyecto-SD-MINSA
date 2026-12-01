@@ -50,12 +50,12 @@ def load_model_from_s3(bucket, key):
     
     if key.endswith(".tar.gz"):
         with tarfile.open(local_path, "r:gz") as tar:
-            tar.extractall(path="/tmp/extracted_model")
+            tar.extractall(path="/tmp/extracted_model", filter="data")  # filter="data": rechaza rutas absolutas, ".." y enlaces (PEP 706, Python >= 3.11.4)
         
         # Buscar el archivo .pkl
         for root, _, files in os.walk("/tmp/extracted_model"):
             for file in files:
-                if file.endswith(".pkl") or file.endswith(".joblib"):
+                if file.endswith((".pkl", ".joblib")):
                     return joblib.load(os.path.join(root, file))
         raise FileNotFoundError("No se encontró ningún .pkl en el tar.gz de SageMaker")
     else:

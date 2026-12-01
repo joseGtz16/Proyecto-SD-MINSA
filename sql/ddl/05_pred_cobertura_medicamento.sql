@@ -15,7 +15,9 @@
 --  El COMMENT anterior de la tabla decía "Grano: un registro de stock por EESS x
 --  periodo", lo cual era incorrecto y probablemente el origen del descuido.
 --
---  Ejecutar DESPUÉS de 03_ml_normalized.sql. Es idempotente.
+--  Ejecutar DESPUÉS de 03_ml_normalized.sql, UNA SOLA VEZ. Este .sql NO es idempotente:
+--  Redshift no admite ADD COLUMN IF NOT EXISTS y repetirlo falla. La version idempotente
+--  es la auto-migracion de load_ml_results.py, que consulta information_schema antes.
 -- ============================================================================
 
 ALTER TABLE pred_cobertura ADD COLUMN codigo_med VARCHAR(30);

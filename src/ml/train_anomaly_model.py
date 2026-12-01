@@ -57,7 +57,7 @@ def prepare_features(df, encoders: dict):
     return feats
 
 def main(args):
-    jlog(f"Entrenando IsolationForest en AWS Batch",
+    jlog("Entrenando IsolationForest en AWS Batch",
          n_estimators=args.n_estimators, contamination=args.contamination)
 
     if not S3_BUCKET:

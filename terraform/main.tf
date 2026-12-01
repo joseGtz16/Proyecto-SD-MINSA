@@ -54,6 +54,8 @@ module "redshift" {
   username          = var.redshift_admin_username
   password          = var.redshift_admin_password
   redshift_role_arn = module.iam.redshift_role_arn
+  base_capacity     = var.redshift_base_capacity
+  max_capacity      = var.redshift_max_capacity
 }
 
 module "sagemaker" {
@@ -80,6 +82,10 @@ module "compute" {
   ami_id           = var.ec2_ami_id
   ssh_allowed_cidr = var.ssh_allowed_cidr
   instance_profile = module.iam.airflow_instance_profile
+
+  docker_ce_version             = var.docker_ce_version
+  containerd_version            = var.containerd_version
+  docker_compose_plugin_version = var.docker_compose_plugin_version
 }
 
 module "cloudwatch" {

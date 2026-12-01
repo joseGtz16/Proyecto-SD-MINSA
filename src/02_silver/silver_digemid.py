@@ -68,7 +68,7 @@ def select_files():
 
     periodos_env = os.getenv("DIGEMID_PERIODOS", "").strip()
     if periodos_env:
-        wanted = set(p.strip() for p in periodos_env.split(","))
+        wanted = {p.strip() for p in periodos_env.split(",")}
         sel = [k for k in keys if parse_key(k)[1] in wanted]
         log(f"Filtrando por periodos {sorted(wanted)}: {len(sel)} archivos")
         return sel
@@ -102,7 +102,7 @@ def read_resumen(local, periodo):
 
     out = []
     for r in rows:
-        def g(col):
+        def g(col, r=r):  # r ligado: la funcion se usa dentro de esta misma iteracion
             i = idx.get(col)
             return r[i] if i is not None and i < len(r) else None
         cod = str(g("CODIGO_PRE") or "").strip()

@@ -82,7 +82,7 @@ def main() -> dict:
     df = download_silver_parquet(SILVER_KEY, "/tmp/rcf_infer.parquet")
     try:
         encoders = _load_encoders()
-    except Exception:
+    except (OSError, ValueError):
         jlog("encoders.json no encontrado — regenerando determinista",
              source="ML-RCF-INFER", level="WARNING")
         encoders = build_encoders(df)

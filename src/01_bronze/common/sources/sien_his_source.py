@@ -322,7 +322,7 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
             state_patch[rid] = new_ts
             logger.info("Recurso infantil inyectado con éxito", name=name, csvs_subidos=len(uris))
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- se acumula el error por elemento y se continua; el llamador decide si el conjunto falla
             logger.error("Error procesando recurso", name=name, error=str(exc))
             errors.append({"resource": name, "error": str(exc)})
 

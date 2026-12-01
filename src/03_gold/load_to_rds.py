@@ -212,7 +212,7 @@ def stage_facts(cur, data):
     f["id_establecimiento"] = sien["cod_norm"].map(map_e)
     f["id_geografia"] = sien["ubigeo"].map(map_g)
     f["id_diagnostico"] = sien["dx_anemia"].map(map_d)
-    f["id_paciente"] = pd.Series(list(zip(sien["sexo"], sien["grupo_edad"]))).map(map_p)
+    f["id_paciente"] = pd.Series(list(zip(sien["sexo"], sien["grupo_edad"], strict=True))).map(map_p)
     f["edad_meses"] = sien["edad_meses"].values
     f["hemoglobina"] = sien["hemoglobina"].values
     f["hbc_corregida"] = sien["hbc_corregida"].values

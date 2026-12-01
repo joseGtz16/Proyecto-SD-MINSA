@@ -7,6 +7,10 @@ existing_data_bucket = "minsa-anemia-data-project-2026"
 # SageMaker Studio (opcional; los jobs AutoPilot no lo requieren)
 create_studio_domain = false
 
+# Redshift Serverless: 4 RPU base (~$1.50/h activo) con tope de autoescalado de 8 RPU (~$3/h)
+redshift_base_capacity = 4
+redshift_max_capacity  = 8
+
 # EC2 Airflow
 ec2_key_name     = "minsa-keypair"
 ec2_ami_id       = "ami-XXXXXXXXXXXX"   # Ubuntu 22.04 LTS de tu región

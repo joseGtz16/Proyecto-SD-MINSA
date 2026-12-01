@@ -27,12 +27,10 @@ from __future__ import annotations
 import os
 import uuid
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Callable, Dict, List, Optional, TypeVar
+from typing import Any, Callable, Dict, List, Optional, TypeVar
 
 from .logs import jlog
 
-if TYPE_CHECKING:
-    import psycopg2.extensions
 
 FORMAT_ID = 4242
 GID_PREFIX = "minsa"
@@ -60,8 +58,8 @@ def _crash(point: str, gid: str, source: str) -> None:
 
 
 class TwoPhaseCoordinator:
-    def __init__(self, participants: Dict[str, "psycopg2.extensions.connection"],
-                 decision_conn_factory: Callable[[], "psycopg2.extensions.connection"],
+    def __init__(self, participants: Dict[str, Any],
+                 decision_conn_factory: Callable[[], Any],
                  coordinator_id: str, on_phase: Optional[PhaseCallback] = None,
                  fail_point: Optional[str] = None):
         self.participants = participants
@@ -90,21 +88,50 @@ class TwoPhaseCoordinator:
             conn.close()
 
     def _completed(self, gid: str) -> None:
-        conn = self.decision_conn_factory()
+        """Marca la decisión como completada. Es informativo: un fallo aquí NO debe convertir en error una
+        transacción que ya está confirmada en todos los participantes (la recuperación lo completa)."""
         try:
-            conn.autocommit = True
-            with conn.cursor() as cur:
-                cur.execute("UPDATE tx_decisions SET completed_at = now() WHERE gid = %s", (gid,))
-        finally:
-            conn.close()
+            conn = self.decision_conn_factory()
+            try:
+                conn.autocommit = True
+                with conn.cursor() as cur:
+                    cur.execute("UPDATE tx_decisions SET completed_at = now() WHERE gid = %s", (gid,))
+            finally:
+                conn.close()
+        except Exception as exc:  # noqa: BLE001 -- la transaccion ya esta confirmada; solo se registra el aviso
+            jlog("2PC: no se pudo marcar la decisión como completada (la transacción SÍ está confirmada)",
+                 source=self.coordinator_id, level="WARNING", gid=gid, error=str(exc))
 
-    def execute(self, label: str, work: Callable[[Dict[str, object], str], T]) -> T:
+    def _rollback_all(self, gid: str, names: Optional[List[str]] = None) -> None:
+        """ROLLBACK en cada participante POR SEPARADO: que uno falle (conexión caída) no debe dejar a los demás
+        con la transacción abierta ni enmascarar el error original. Después se registra 'abort' (mejor esfuerzo)."""
+        for name in (names if names is not None else list(self.participants)):
+            conn = self.participants[name]
+            try:
+                conn.tpc_rollback()
+            except Exception as exc:  # noqa: BLE001 -- la recuperación resolverá lo que quede preparado
+                jlog("2PC: fallo al revertir un participante; la recuperación lo resolverá",
+                     source=self.coordinator_id, level="WARNING", gid=gid, participante=name, error=str(exc))
+        try:
+            self._record(gid, "abort")
+        except Exception as exc:  # noqa: BLE001 -- sin decisión registrada rige la presunción de aborto
+            jlog("2PC: no se pudo registrar 'abort' (rige la presunción de aborto)",
+                 source=self.coordinator_id, level="WARNING", gid=gid, error=str(exc))
+
+    def execute(self, label: str, work: Callable[[Dict[str, Any], str], T]) -> T:
         """Ejecuta work(cursores_por_participante, gid) de forma atómica en todos los participantes."""
         gid = new_gid(label)
         names = list(self.participants)
         info = {"gid": gid, "participants": names}
-        for name, conn in self.participants.items():
-            conn.tpc_begin(conn.xid(FORMAT_ID, gid, name))
+        iniciados: List[str] = []
+        try:
+            for name, conn in self.participants.items():
+                conn.tpc_begin(conn.xid(FORMAT_ID, gid, name))
+                iniciados.append(name)
+        except Exception:
+            # Si falla el BEGIN del segundo participante, el primero queda con la transacción abierta.
+            self._rollback_all(gid, iniciados)
+            raise
         self.on_phase("begin", info)
         jlog("2PC begin", source=self.coordinator_id, gid=gid, participantes=names)
 
@@ -112,28 +139,19 @@ class TwoPhaseCoordinator:
             cursors = {name: conn.cursor() for name, conn in self.participants.items()}
             result = work(cursors, gid)
         except Exception:
-            for conn in self.participants.values():
-                conn.tpc_rollback()
-            self._record(gid, "abort")
+            self._rollback_all(gid)
             self.on_phase("aborted", {**info, "decision": "abort"})
             raise
 
         # ── Fase 1: votación (PREPARE TRANSACTION) ──
-        prepared: List[str] = []
         try:
             for name, conn in self.participants.items():
                 conn.tpc_prepare()
-                prepared.append(name)
                 jlog("2PC voto SI (PREPARED)", source=self.coordinator_id, gid=gid, participante=name)
         except Exception as exc:
             jlog("2PC voto NO -> abortando en todos", source=self.coordinator_id, level="ERROR",
                  gid=gid, error=str(exc))
-            for conn in self.participants.values():
-                try:
-                    conn.tpc_rollback()
-                except Exception:  # noqa: BLE001
-                    pass
-            self._record(gid, "abort")
+            self._rollback_all(gid)
             self.on_phase("aborted", {**info, "decision": "abort"})
             raise
         self.on_phase("prepared", info)
@@ -149,7 +167,7 @@ class TwoPhaseCoordinator:
             for conn in self.participants.values():
                 try:
                     conn.tpc_rollback()
-                except Exception:  # noqa: BLE001 — la recuperación pudo haberla revertido ya
+                except Exception:  # noqa: BLE001 -- la recuperación pudo haberla revertido ya
                     pass
             self.on_phase("aborted", {**info, "decision": "abort"})
             raise CoordinatorPreempted(f"{gid}: decisión 'abort' registrada por la recuperación")
@@ -158,6 +176,8 @@ class TwoPhaseCoordinator:
             _crash(self.fail_point, gid, self.coordinator_id)
 
         # ── Fase 2: COMMIT PREPARED ──
+        # Si el commit del primer participante tiene éxito y el del segundo falla, la decisión 'commit' ya es
+        # durable: la recuperación (cada ~15 s) completará lo que falte. Es el diseño esperado de 2PC.
         for name, conn in self.participants.items():
             conn.tpc_commit()
             jlog("2PC COMMIT PREPARED", source=self.coordinator_id, gid=gid, participante=name)
@@ -166,8 +186,11 @@ class TwoPhaseCoordinator:
         return result
 
 
-def recover(participant_factories: Dict[str, Callable[[], object]],
-            decision_conn_factory: Callable[[], object], source: str,
+RECOVERY_ADVISORY_KEY = 616161       # una sola réplica recupera a la vez (evita que dos se pisen sobre la misma xid)
+
+
+def recover(participant_factories: Dict[str, Callable[[], Any]],
+            decision_conn_factory: Callable[[], Any], source: str,
             min_age_s: float = 20.0, on_phase: Optional[PhaseCallback] = None) -> List[dict]:
     """Resuelve transacciones in-doubt de este sistema en todos los participantes.
 
@@ -175,49 +198,66 @@ def recover(participant_factories: Dict[str, Callable[[], object]],
     - Con 'abort' o sin decisión (presunción de aborto) -> ROLLBACK PREPARED
     Solo toca transacciones preparadas hace más de min_age_s (para no interferir con
     un coordinador vivo que está a milisegundos de su fase 2).
+
+    Un fallo con UNA transacción no aborta el resto de la pasada, y un advisory lock evita que dos réplicas del
+    gold-loader resuelvan la misma transacción a la vez (la segunda obtendría "prepared transaction does not exist").
     """
     on_phase = on_phase or (lambda phase, info: None)
     dconn = decision_conn_factory()
     dconn.autocommit = True
     resolved: List[dict] = []
     try:
+        with dconn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_lock(%s)", (RECOVERY_ADVISORY_KEY,))
+            if not cur.fetchone()[0]:
+                return resolved                       # otra réplica ya está recuperando
         for name, factory in participant_factories.items():
             conn = factory()
             try:
                 dbname = conn.info.dbname
                 for xid in conn.tpc_recover():
-                    if xid.format_id != FORMAT_ID or not str(xid.gtrid).startswith(f"{GID_PREFIX}:"):
-                        continue
-                    if xid.database and xid.database != dbname:
-                        continue
-                    age = (datetime.now(timezone.utc) - xid.prepared).total_seconds() if xid.prepared else 1e9
-                    if age < min_age_s:
-                        continue
-                    # Presunción de aborto: se intenta registrar 'abort' y luego se RELEE la
-                    # decisión. Si un coordinador lento alcanzó a escribir 'commit', gana él.
-                    # (Leer antes de insertar abriría una carrera: ambos actuarían distinto.)
-                    with dconn.cursor() as cur:
-                        cur.execute("INSERT INTO tx_decisions (gid, decision, participants, coordinator) "
-                                    "VALUES (%s, 'abort', %s, %s) ON CONFLICT DO NOTHING",
-                                    (xid.gtrid, list(participant_factories), f"{source}(recovery)"))
-                        cur.execute("SELECT decision FROM tx_decisions WHERE gid = %s", (xid.gtrid,))
-                        row = cur.fetchone()
-                    decision = row[0] if row else "abort"
-                    if decision == "commit":
-                        conn.tpc_commit(xid)
-                    else:
-                        conn.tpc_rollback(xid)
-                    with dconn.cursor() as cur:
-                        cur.execute("UPDATE tx_decisions SET completed_at = now() WHERE gid = %s",
-                                    (xid.gtrid,))
-                    item = {"gid": xid.gtrid, "participant": name, "decision": decision,
-                            "age_s": round(age, 1)}
-                    resolved.append(item)
-                    jlog("2PC recuperación: transacción in-doubt resuelta", source=source, **item)
-                    on_phase("recovered", {"gid": xid.gtrid, "participants": [name],
-                                           "decision": decision})
+                    try:
+                        if xid.format_id != FORMAT_ID or not str(xid.gtrid).startswith(f"{GID_PREFIX}:"):
+                            continue
+                        if xid.database and xid.database != dbname:
+                            continue
+                        age = (datetime.now(timezone.utc) - xid.prepared).total_seconds() if xid.prepared else 1e9
+                        if age < min_age_s:
+                            continue
+                        # Presunción de aborto: se intenta registrar 'abort' y luego se RELEE la
+                        # decisión. Si un coordinador lento alcanzó a escribir 'commit', gana él.
+                        # (Leer antes de insertar abriría una carrera: ambos actuarían distinto.)
+                        with dconn.cursor() as cur:
+                            cur.execute("INSERT INTO tx_decisions (gid, decision, participants, coordinator) "
+                                        "VALUES (%s, 'abort', %s, %s) ON CONFLICT DO NOTHING",
+                                        (xid.gtrid, list(participant_factories), f"{source}(recovery)"))
+                            cur.execute("SELECT decision FROM tx_decisions WHERE gid = %s", (xid.gtrid,))
+                            row = cur.fetchone()
+                        decision = row[0] if row else "abort"
+                        if decision == "commit":
+                            conn.tpc_commit(xid)
+                        else:
+                            conn.tpc_rollback(xid)
+                        with dconn.cursor() as cur:
+                            cur.execute("UPDATE tx_decisions SET completed_at = now() WHERE gid = %s",
+                                        (xid.gtrid,))
+                        item = {"gid": xid.gtrid, "participant": name, "decision": decision,
+                                "age_s": round(age, 1)}
+                        resolved.append(item)
+                        jlog("2PC recuperación: transacción in-doubt resuelta", source=source, **item)
+                        on_phase("recovered", {"gid": xid.gtrid, "participants": [name],
+                                               "decision": decision})
+                    except Exception as exc:  # noqa: BLE001 -- una xid problematica no debe impedir recuperar las demas
+                        jlog("2PC recuperación: fallo con una transacción; se sigue con las demás",
+                             source=source, level="WARNING", gid=getattr(xid, "gtrid", "?"), participante=name,
+                             error=str(exc))
             finally:
                 conn.close()
     finally:
+        try:
+            with dconn.cursor() as cur:
+                cur.execute("SELECT pg_advisory_unlock(%s)", (RECOVERY_ADVISORY_KEY,))
+        except Exception:  # noqa: BLE001 -- el lock de sesion se libera igualmente al cerrar la conexion
+            pass
         dconn.close()
     return resolved

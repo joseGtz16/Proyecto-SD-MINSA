@@ -15,7 +15,7 @@ import signal
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .db import apply_catalog_schema
 from .discovery import ServiceRegistry
@@ -51,6 +51,8 @@ def load_mobile_api():
     path = os.path.join(os.getenv("REPO_ROOT", "/app"), "src", "01_bronze", "lambdas",
                         "mobile_api", "handler.py")
     spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"no se puede cargar {path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
@@ -88,8 +90,8 @@ class Service:
                     self.send_response(404)
                     self.end_headers()
                     return
-                body = {"status": "ok", "service": svc.name, "instance": INSTANCE,
-                        "tags": svc.tags}
+                body: Dict[str, Any] = {"status": "ok", "service": svc.name, "instance": INSTANCE,
+                                        "tags": svc.tags}
                 if self.path == "/info":
                     body.update({"stats": svc.stats,
                                  "outbox_published": svc.relay.published if svc.relay else None})
@@ -117,7 +119,12 @@ class Service:
             threading.Thread(target=self._registration_loop, name="consul-register",
                              daemon=True).start()
         if self.with_outbox:
-            self.relay = OutboxRelay(amqp_url(), self.name)
+            from .pipeline import reap_abandoned_steps    # import perezoso: pipeline importa outbox
+            # El relay ejecuta cada ~30 s el reaper: recupera los pasos cuyo worker murió (lease vencido).
+            def _reaper() -> None:
+                reap_abandoned_steps(self.name)
+
+            self.relay = OutboxRelay(amqp_url(), self.name, on_tick=_reaper)
             self.relay.start()
         if install_signals:                 # en api-service las señales las maneja uvicorn
             for sig in (signal.SIGTERM, signal.SIGINT):

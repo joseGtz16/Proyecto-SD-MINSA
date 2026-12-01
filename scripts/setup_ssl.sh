@@ -16,5 +16,16 @@ sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
   -subj "/CN=${EC2_PUBLIC_IP}/O=MINSA-Pipeline/C=PE"
 
 echo "Certificado autofirmado generado para ${EC2_PUBLIC_IP}."
-echo "Reinicia nginx:  docker compose restart nginx   (o sudo systemctl reload nginx)"
+# El TLS lo termina el contenedor nginx de compose.yaml, que monta estos dos archivos. NO se usa un nginx del host.
+echo "Reinicia nginx:  docker compose restart nginx"
+
+# Aviso: un proceso del HOST (p. ej. un nginx instalado por apt) que ocupe los puertos 80/443 impide que arranque el
+# contenedor. docker-proxy es el propio Docker publicando el puerto del contenedor y es lo esperado.
+if command -v ss >/dev/null 2>&1; then
+  OCUPANTES="$(ss -ltnpH '( sport = :80 or sport = :443 )' 2>/dev/null | grep -v -E 'docker-proxy|dockerd' || true)"
+  if [ -n "$OCUPANTES" ]; then
+    echo "AVISO: hay procesos del host escuchando en 80/443; el contenedor nginx no podra publicar esos puertos:" >&2
+    echo "$OCUPANTES" >&2
+  fi
+fi
 echo "Acceso: https://${EC2_PUBLIC_IP}  (acepta la advertencia del navegador)"

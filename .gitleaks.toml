@@ -1,0 +1,21 @@
+# Reglas de gitleaks. Se parte de las reglas por defecto.
+#
+# Resultado medido sobre este repositorio: SIN hallazgos con las reglas por defecto. Las credenciales de
+# demostracion de la nube privada (minsa/minsa, admin/admin, minsa-secret...) tienen poca entropia y no
+# coinciden con ningun patron de secreto real; el control que las cubre es scripts/validate_env.py --public.
+#
+# Y se comprobo que el escaner funciona: scripts/validate.py selftest siembra un token con formato real de
+# GitHub y exige que se detecte.
+title = "MINSA gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Artefactos generados que no forman parte del repositorio (un checkout limpio de CI no los tiene)"
+paths = [
+  '''(^|/)__pycache__/''',
+  '''\.pyc$''',
+  '''(^|/)node_modules/''',
+  '''(^|/)\.terraform/''',
+]

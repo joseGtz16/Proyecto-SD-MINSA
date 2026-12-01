@@ -30,6 +30,8 @@ import psycopg2
 from minsa_dist.db import connect_catalog, repo_root
 from minsa_dist.ddl import redshift_to_postgres
 from minsa_dist.events import Event
+from minsa_dist.fencing import assert_fence
+from minsa_dist.leases import current_step
 from minsa_dist.locks import DistributedLock, redis_client
 from minsa_dist.logs import jlog
 from minsa_dist.messaging import EXCHANGE_COMMANDS, Consumer, PermanentError, Publisher, QueueSpec
@@ -50,7 +52,8 @@ LOADERS = {
 DIALECT = os.getenv("DW_DIALECT", "postgres").lower()
 UMBRAL_MESES = float(os.getenv("DIGEMID_UMBRAL_MESES", "2"))
 DDL_FILES = ["01_dimensiones.sql", "02_hechos.sql", "03_ml_normalized.sql",
-             "04_ml_anemia_risk.sql", "05_pred_cobertura_medicamento.sql"]
+             "04_ml_anemia_risk.sql", "05_pred_cobertura_medicamento.sql", "06_dw_fencing.sql"]
+DIM_RESOURCE = "dw:dimensions"       # nombre del lock distribuido Y de la fila de cercado en dw_fencing
 
 svc = Service("gold-loader", tags=["layer:gold", "worker", "protocol:amqp", "tx:2pc", "lock:redis"],
               port=int(os.getenv("HEALTH_PORT", "8080")))
@@ -126,28 +129,48 @@ def load(event: Event) -> None:
     data = module.extract()
 
     # ── Fase de dimensiones bajo exclusión mutua distribuida ──
-    lock = DistributedLock(redis_client(), "dw:dimensions", ttl_ms=30000, owner=svc.worker)
+    lock = DistributedLock(redis_client(), DIM_RESOURCE, ttl_ms=30000, owner=svc.worker)
     lock.acquire(timeout_s=1800)
     released = False
     try:
         dconn = connect_dw()
         try:
             with dconn.cursor() as cur:
+                # CERCADO: el recurso rechaza al titular obsoleto. Si otro titular MÁS RECIENTE ya escribió, esto
+                # lanza StaleLockError y se revierte todo, aunque este proceso siga vivo creyéndose dueño del lock.
+                assert_fence(cur, DIM_RESOURCE, lock.fencing_token)
+                lock.check()
                 module.stage_dimensions(cur, data)
+                lock.check()                 # si el lock se perdió durante la fase, no se confirma
             dconn.commit()
+        except Exception:
+            dconn.rollback()
+            raise
         finally:
             dconn.close()
-        if name != "star":
+        # En PostgreSQL los hechos se cargan sin el lock (los protege la propiedad del paso dentro de la 2PC).
+        # En Redshift no hay 2PC: se conserva el lock hasta terminar (los loaders corren en secuencia, como en el DAG).
+        if name != "star" and DIALECT == "postgres":
             lock.release()
             released = True
 
         if DIALECT != "postgres":
-            # Nube pública (Redshift): sin PREPARE TRANSACTION -> commits locales (Saga).
+            # Nube pública (Redshift): sin PREPARE TRANSACTION -> transacción local + completado en el catálogo (Saga).
+            # Garantía distinta a la de PostgreSQL: NO es atómico con el catálogo. Si el completado falla tras el
+            # commit, repetir la carga es seguro (recarga idempotente de la misma corrida).
             fconn = connect_dw()
-            with fconn.cursor() as cur:
-                rows = module.stage_facts(cur, data)
-            fconn.commit()
-            fconn.close()
+            try:
+                with fconn.cursor() as cur:
+                    assert_fence(cur, DIM_RESOURCE, lock.fencing_token)
+                    lock.check()
+                    rows = module.stage_facts(cur, data)
+                    lock.check()
+                fconn.commit()
+            except Exception:
+                fconn.rollback()
+                raise
+            finally:
+                fconn.close()
             complete_step(run_id, step, svc.worker, svc.name, {"rows": rows, "mode": "saga"})
             return
 
@@ -155,11 +178,20 @@ def load(event: Event) -> None:
         fail_point = event.payload.get("fail_point")
         if fail_point and not redis_client().set(f"failpoint:{run_id}", svc.worker, nx=True, ex=86400):
             fail_point = None                       # el fallo simulado ocurre una sola vez por corrida
-        participants = {"dw": connect_dw(), "catalog": connect_catalog()}
+        dw = connect_dw()
+        try:
+            cat_conn = connect_catalog()
+        except Exception:
+            dw.close()                               # antes se filtraba la conexión al DWH si el catálogo no respondía
+            raise
+        participants = {"dw": dw, "catalog": cat_conn}
         coord = TwoPhaseCoordinator(participants, connect_catalog, svc.worker,
                                     on_phase=publish_tx(step, run_id), fail_point=fail_point)
 
         def work(cursors, gid):
+            ctx = current_step()
+            if ctx is not None:
+                ctx.check()                          # si el paso se perdió, no se gasta la carga
             rows = module.stage_facts(cursors["dw"], data)
             alerts = stock_alerts(cursors["dw"]) if name == "digemid_detalle" else []
             cat = cursors["catalog"]                 # al final: el lock de la corrida dura poco

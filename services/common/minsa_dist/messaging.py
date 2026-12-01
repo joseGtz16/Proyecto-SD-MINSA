@@ -12,7 +12,9 @@ Por cada cola de trabajo <q> se declaran:
     <q>.dead   cola de mensajes envenenados / agotados (inspección manual)
 
 Garantías: entrega at-least-once (ack manual + mensajes persistentes + publisher
-confirms). Los consumidores deben ser idempotentes (ver catalog.processed_messages).
+confirms). Los consumidores deben ser idempotentes: los pasos del pipeline lo son por su
+máquina de estados y su claim con lease (pipeline.claim_step); no existe una tabla de
+"mensajes procesados".
 
 Detalle de concurrencia: pika no es thread-safe. El hilo principal es dueño de la
 conexión y procesa I/O (incluidos los heartbeats AMQP); cada mensaje se atiende en un
@@ -25,7 +27,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import pika
 from pika.exceptions import AMQPConnectionError
@@ -45,12 +47,22 @@ class PermanentError(Exception):
     """Error no recuperable: el mensaje va directo a la dead-letter, sin reintentos."""
 
 
+class Deferred(Exception):
+    """El trabajo lo tiene OTRO worker con un lease vigente: no es un fallo.
+
+    Se reencola con retraso SIN consumir `x-retries` (los reintentos son para fallos): si no, el duplicado de
+    un paso legítimamente largo agotaría sus reintentos y acabaría en la dead-letter. Un contador aparte
+    (`x-deferrals`, tope `QueueSpec.max_deferrals`) acota la espera.
+    """
+
+
 @dataclass
 class QueueSpec:
     name: str
     bindings: List[Binding]
     retry_delay_ms: int = 5000
     max_retries: int = 3
+    max_deferrals: int = 120        # x retry_delay_ms: ~10 min con el retraso por defecto de 5 s
 
 
 def _params(url: str) -> pika.URLParameters:
@@ -113,7 +125,7 @@ class Publisher:
     def __init__(self, url: str, service: str):
         self.url, self.service = url, service
         self._conn: Optional[pika.BlockingConnection] = None
-        self._ch = None
+        self._ch: Any = None
         self._lock = threading.Lock()
 
     def _channel(self):
@@ -158,7 +170,7 @@ class Consumer:
         self._specs: List[Tuple[QueueSpec, Handler]] = []
         self._stopping = threading.Event()
         self._conn: Optional[pika.BlockingConnection] = None
-        self._ch = None
+        self._ch: Any = None
 
     def add(self, spec: QueueSpec, handler: Handler) -> "Consumer":
         self._specs.append((spec, handler))
@@ -202,7 +214,10 @@ class Consumer:
         return on_message
 
     def _threadsafe(self, fn: Callable[[], None]) -> None:
-        self._conn.add_callback_threadsafe(fn)
+        conn = self._conn
+        if conn is None:
+            raise RuntimeError("sin conexion AMQP: no se puede programar el ack/publish")
+        conn.add_callback_threadsafe(fn)
 
     # ── Hilo de trabajo ───────────────────────────────────────────────────────
     def _work(self, ch, method, props, body, spec: QueueSpec, handler: Handler) -> None:
@@ -227,6 +242,22 @@ class Consumer:
             jlog("Mensaje envenenado -> dead-letter", source=self.service, cola=spec.name,
                  level="ERROR", error=str(exc))
             self._dead_letter(ch, tag, body, props, headers, spec, str(exc))
+        except Deferred as exc:
+            deferrals = int(headers.get("x-deferrals", 0))
+            if deferrals >= spec.max_deferrals:
+                self._dead_letter(ch, tag, body, props, headers, spec, f"aplazado {deferrals} veces: {exc}")
+            else:
+                headers["x-deferrals"] = deferrals + 1
+                jlog("Trabajo ocupado por otro worker; se reencola con retraso", source=self.service,
+                     cola=spec.name, aplazamiento=deferrals + 1, espera_ms=spec.retry_delay_ms, motivo=str(exc))
+                dp = pika.BasicProperties(content_type="application/json", delivery_mode=2,
+                                          message_id=props.message_id, type=props.type,
+                                          correlation_id=props.correlation_id, headers=headers)
+
+                def _defer():
+                    ch.basic_publish("", f"{spec.name}.retry", body, dp)
+                    ch.basic_ack(tag)
+                self._threadsafe(_defer)
         except Exception as exc:  # noqa: BLE001 — cualquier fallo transitorio se reintenta
             if retries < spec.max_retries:
                 headers.update({"x-retries": retries + 1, "x-last-error": str(exc)[:500]})

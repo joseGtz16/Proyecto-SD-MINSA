@@ -22,11 +22,12 @@ import time
 from minsa_dist import storage
 from minsa_dist.db import connect_catalog
 from minsa_dist.events import Event
-from minsa_dist.locks import redis_client
+from minsa_dist.leases import LeaseLost
+from minsa_dist.locks import DistributedLock, LockTimeout, redis_client
 from minsa_dist.logs import jlog
 from minsa_dist.messaging import EXCHANGE_COMMANDS, Consumer, PermanentError, QueueSpec
 from minsa_dist.outbox import enqueue, enqueue_command
-from minsa_dist.pipeline import complete_step, execute_step, fail_step, name_of
+from minsa_dist.pipeline import complete_step, execute_step, fail_step, name_of, touch_collective_lease
 from minsa_dist.service import Service, add_src_paths, amqp_url
 
 add_src_paths()
@@ -94,7 +95,7 @@ def scatter(event: Event) -> dict:
             os.environ["DIGEMID_PERIODOS"] = previo
     job_id = event.run_id
     r = redis_client()
-    r.delete(f"sg:{job_id}:done", f"sg:{job_id}:reduced")
+    r.delete(f"sg:{job_id}:done", f"sg:{job_id}:reduced_done")
     r.set(f"sg:{job_id}:total", len(files), ex=86400)
     storage.delete_prefix(f"{PARTS_PREFIX}/{job_id}/")
     conn = connect_catalog()
@@ -115,8 +116,9 @@ def scatter(event: Event) -> dict:
 def handle_request(event: Event):
     dataset = name_of(event.payload["step"])
     if dataset == "digemid_detalle":
-        # El paso queda 'running' hasta que el reduce lo complete.
-        return execute_step(event, svc.worker, svc.name, lambda: scatter(event), complete=False)
+        # El paso queda 'running' hasta que el reduce (de OTRO worker) lo complete: pasa a su fase COLECTIVA
+        # (handoff): sin dueño, con un lease largo que cada particion procesada renueva.
+        return execute_step(event, svc.worker, svc.name, lambda: scatter(event), handoff=True)
     if dataset not in JOBS:
         raise PermanentError(f"Dataset Silver desconocido: {dataset}")
     return execute_step(event, svc.worker, svc.name, lambda: run_script(JOBS[dataset]))
@@ -129,26 +131,64 @@ def handle_partition(event: Event):
     job_id, index, total = p["job_id"], int(p["index"]), int(p["total"])
     r = redis_client()
     done_key = f"sg:{job_id}:done"
+    delivery = getattr(event, "delivery", {"attempt": 0, "max": 0})
     if not r.sismember(done_key, index):
-        sdd = _detalle()
-        _, records = sdd.process_key(p["key"])
-        storage.write_parquet(f"{PARTS_PREFIX}/{job_id}/{index:05d}.parquet", pd.DataFrame(records))
+        try:
+            sdd = _detalle()
+            _, records = sdd.process_key_strict(p["key"])      # propaga: un fallo NO es una particion "hecha"
+            storage.write_parquet(f"{PARTS_PREFIX}/{job_id}/{index:05d}.parquet", pd.DataFrame(records))
+        except Exception as exc:
+            if isinstance(exc, PermanentError) or delivery["attempt"] >= delivery["max"]:
+                # Agotados los reintentos de la particion: el paso falla. Antes la particion acababa en la
+                # dead-letter y el paso quedaba `running` para siempre.
+                fail_step(event.run_id, STEP_DETALLE, svc.worker, svc.name,
+                          f"particion {index}: {type(exc).__name__}: {exc}")
+            raise
         r.sadd(done_key, index)
         r.expire(done_key, 86400)
         svc.stats["particiones"] += 1
         jlog("Map: partición procesada", source=svc.name, run_id=job_id, index=index,
              total=total, filas=len(records), archivo=os.path.basename(p["key"]))
+    touch_collective_lease(event.run_id, STEP_DETALLE)         # progreso: evita que el reaper recupere el paso
     done = r.scard(done_key)
     _progress(event, done, total)
-    if done >= total and r.set(f"sg:{job_id}:reduced", svc.worker, nx=True, ex=86400):
+    if done >= total:
+        _reducir_una_vez(event, job_id, total, r, delivery)
+
+
+def _reducir_una_vez(event: Event, job_id: str, total: int, r, delivery: dict) -> None:
+    """Un solo worker hace el reduce, con un LOCK CON LEASE y no con un `SET NX` de 24 h.
+
+    Antes: `SET reduced NX EX 86400` solo se borraba si `reduce()` lanzaba una excepcion EN EL MISMO proceso.
+    Si la replica moria (OOM, kill) tras ganar el NX, la re-entrega del mensaje veia el NX puesto y se descartaba:
+    el paso quedaba `running` para siempre. Ahora el lock expira solo si el dueño muere y la marca "hecho"
+    (`reduced_done`) se escribe SOLO DESPUES de terminar el reduce.
+    """
+    hecho = f"sg:{job_id}:reduced_done"
+    if r.get(hecho):
+        return
+    # Este lock es de EFICIENCIA (evitar dos reduces a la vez); la correccion no depende de el: el reduce es
+    # idempotente y complete_step esta cercado. Por eso no necesita token de cercado.
+    lock = DistributedLock(r, f"sg:{job_id}:reduce", ttl_ms=60000, owner=svc.worker, token_source=lambda _res: 0)
+    try:
+        lock.acquire(timeout_s=0.01, poll_s=0.01)
+    except LockTimeout:
+        return                                               # otro worker esta reduciendo
+    try:
+        if r.get(hecho):
+            return
         try:
             reduce(event, job_id, total)
+            r.set(hecho, svc.worker, ex=86400)               # SOLO tras terminar
+        except LeaseLost as exc:
+            jlog("El reduce ya lo completó otro worker", source=svc.name, run_id=event.run_id, motivo=str(exc))
+            r.set(hecho, "otro", ex=86400)
         except Exception as exc:
-            r.delete(f"sg:{job_id}:reduced")          # permite reintentar el reduce
-            delivery = getattr(event, "delivery", {"attempt": 0, "max": 0})
             if isinstance(exc, PermanentError) or delivery["attempt"] >= delivery["max"]:
                 fail_step(event.run_id, STEP_DETALLE, svc.worker, svc.name, str(exc))
             raise
+    finally:
+        lock.release()
 
 
 def _progress(event: Event, done: int, total: int) -> None:

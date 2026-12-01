@@ -1,17 +1,21 @@
-# Dependencias para ejecutar las pruebas y el linter en local (las mismas que usa el CI).
-#   pip install -r requirements-dev.txt
-#   pytest tests/unit                 # 66 pruebas, no necesitan Docker
+# Dependencias para ejecutar las pruebas y el linter en local y en CI.
+# Reusa las versiones EXACTAS de produccion de los microservicios y fija las herramientas de calidad.
+#
+#   Lo normal es no instalarlo en tu PC: scripts/validate.sh lo ejecuta dentro de la imagen
+#   tools/python/Dockerfile (python:3.11-slim fijado por digest), identica a produccion y al CI.
+#
+#   pytest tests/unit                 # no necesitan Docker
 #   pytest tests/integration          # necesitan la nube privada levantada
-ruff
-pytest
-fakeredis[lua]
-jsonschema
-lxml
-psycopg2-binary
-pika
-redis>=5,<6
-requests
-fastapi
-httpx
-boto3
-PyJWT
+-r services/requirements.txt
+
+# --- calidad (versiones exactas: la misma herramienta en local y en CI) ---
+ruff==0.17.6
+mypy==2.4.1
+pytest==9.2.0
+pytest-cov==7.1.0
+fakeredis[lua]==2.41.0
+httpx==0.29.0
+PyYAML==6.0.3
+types-psycopg2==2.9.21.20261122
+types-requests==2.33.0.20261030
+types-PyYAML==6.0.12.20261122

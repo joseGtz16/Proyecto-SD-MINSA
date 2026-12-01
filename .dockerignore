@@ -13,3 +13,18 @@ terraform/
 power_bi/
 mobile/
 **/node_modules/
+
+# Contexto de build mínimo: nada de esto se copia a las imágenes (ver services/python.Dockerfile)
+# OJO: no excluir dags/, src/ ni sql/: el Dockerfile raíz (Airflow) los copia.
+docs/
+tests/
+k8s/
+scripts/
+nginx/
+deploy/private-cloud/keycloak/
+deploy/private-cloud/seaweedfs/
+deploy/private-cloud/rabbitmq/
+**/*.pbix
+.claude/
+.pytest_cache/
+.ruff_cache/
