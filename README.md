@@ -39,7 +39,7 @@
 10. [Demostraciones de los temas del curso](#-demostraciones-de-los-temas-del-curso)
 11. [Kubernetes](#️-kubernetes)
 12. [Pruebas automatizadas](#-pruebas-automatizadas)
-13. [Apagar y limpiar](#-apagar-y-limpiar)
+13. [Apagar y limpiar](#️-apagar-y-limpiar)
 14. [Solución de problemas](#-solución-de-problemas)
 15. [Nube pública (AWS)](#️-nube-pública-aws)
 16. [Estructura del repositorio](#-estructura-del-repositorio)
@@ -123,6 +123,13 @@ El procesamiento sigue la **arquitectura Medallion** (Bronze → Silver → Gold
 
 ## 🏗️ Arquitectura
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagramas/arquitectura-dark.png" />
+  <img src="docs/diagramas/arquitectura.png" alt="Diagrama de arquitectura: clientes, nube privada en Docker/Kubernetes y AWS" />
+</picture>
+
+*Versión interactiva: [docs/diagramas/arquitectura.html](docs/diagramas/arquitectura.html). Debajo, el mismo flujo de la nube privada en Mermaid.*
+
 ```mermaid
 flowchart TB
   subgraph Clientes
@@ -161,8 +168,8 @@ flowchart TB
   ST --> DW
 
   CON["Consul<br/>servicio de nombres"] -. "registro y descubrimiento" .- API
-  CON -. .- SOAP
-  CON -. .- RT
+  CON -.- SOAP
+  CON -.- RT
 ```
 
 **Flujo de una corrida**, coreografiado por eventos:
@@ -186,7 +193,8 @@ Todos los eventos usan un sobre al estilo CloudEvents (`event_id`, `type`, `run_
 | [Git](https://git-scm.com/downloads) | Descargar el proyecto. En Windows incluye **Git Bash**, necesario para los scripts `.sh` | ✅ Sí |
 | Conexión a internet | La primera corrida descarga los datos de las fuentes públicas | ✅ Sí |
 | Python 3.11 | Pruebas automatizadas y cliente SOAP de ejemplo | Opcional |
-| Node.js 20 o superior | App móvil y pruebas del `realtime-gateway` | Opcional |
+| Node.js **22.13 o superior** | App móvil (Expo SDK 58 / React Native 0.88 lo exigen; con Node 20 `yarn install` falla) | Opcional |
+| Node.js 20 o superior | Pruebas del `realtime-gateway` | Opcional |
 | Expo Go en el celular | Abrir la app móvil | Opcional |
 
 > **Windows:** ejecuta los comandos de esta guía en **Git Bash**, abierto en la carpeta del proyecto. Los comandos `docker compose` también funcionan en PowerShell, pero los scripts `.sh` necesitan Git Bash.
@@ -217,7 +225,7 @@ Espera a que diga **"Engine running"**.
 docker compose -f compose.private-cloud.yaml up -d --build
 ```
 
-- Construye las imágenes y levanta **14 servicios** (16 contenedores, porque `silver-worker` y `gold-loader` arrancan con dos réplicas cada uno).
+- Construye las imágenes y levanta **14 servicios** (15 contenedores: `gold-loader` arranca con dos réplicas y `silver-worker` con una, para gastar menos RAM; `SILVER_REPLICAS=4` o `./scripts/demo_private_cloud.sh scale 4` lo escalan).
 - La **primera vez tarda varios minutos** por la descarga y construcción de las imágenes. Las siguientes, segundos.
 
 ### 3. Comprueba que todo está arriba
@@ -240,6 +248,8 @@ Todos los servicios deben estar en estado `running`, y la infraestructura (Postg
 | Catálogo PostgreSQL | `localhost:5435`, base `minsa_catalog` | `minsa` / `minsa` |
 
 Si en Consul ves los servicios en verde y Swagger carga, el sistema está listo.
+
+> **Red:** por seguridad, todos los puertos de servicio (bases de datos, RabbitMQ, Consul, SeaweedFS, API directa…) se publican **solo en `127.0.0.1`**; el único punto de entrada para la red local es el gateway (puerto 80, el que usa la app móvil). Si necesitas abrirlos (p. ej. DBeaver desde otra PC): `BIND_ADDR=0.0.0.0 docker compose -f compose.private-cloud.yaml up -d`. La demo del 2PC con caída simulada del coordinador (`fail_point`) está habilitada por defecto en este compose (`ENABLE_FAULT_INJECTION=true`) y **desactivada** en Kubernetes.
 
 ---
 
@@ -299,7 +309,7 @@ docker compose -f compose.private-cloud.yaml --profile airflow up -d
 docker compose -f compose.private-cloud.yaml logs airflow | grep -i password    # contraseña de admin
 ```
 
-Abre **http://localhost:8082** con el usuario `admin` y la contraseña que aparece en los logs. Activa y ejecuta el DAG `minsa_event_pipeline`: publica una corrida en la API y espera con un sensor a que termine.
+Abre **http://localhost:8082** con el usuario `admin` y la contraseña que aparece en los logs. Activa y ejecuta el DAG `minsa_event_pipeline_dag`: publica una corrida en la API y espera con un sensor a que termine.
 
 ### Seguridad OIDC (Keycloak, equivalente local de Okta)
 
@@ -446,6 +456,7 @@ cp .env.example .env            # credenciales AWS, bucket y Redshift
 cd terraform && cp terraform.tfvars.example terraform.tfvars && terraform init && terraform apply
 ```
 
+- **Plan de despliegue híbrido** (costos, credenciales, IAM, prerrequisitos, paso a paso y apagado): [docs/PLAN_DESPLIEGUE.md](docs/PLAN_DESPLIEGUE.md).
 - Guía completa: [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md).
 - Airflow híbrido en local: [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md).
 - Arquitectura en AWS: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
@@ -546,6 +557,8 @@ Contraste del proyecto con el sílabo del curso (unidades, semanas y laboratorio
 | 🤖 **[Machine Learning](docs/MACHINE_LEARNING.md)** | Modelos, validación y cómo se eliminó la fuga de datos |
 | 💻 **[Entorno local de Airflow](docs/LOCAL_SETUP.md)** | Airflow híbrido contra AWS |
 | 🚀 **[Despliegue en AWS](docs/DESPLIEGUE.md)** | Terraform paso a paso |
+| 🧭 **[Plan de despliegue híbrido](docs/PLAN_DESPLIEGUE.md)** | AWS + nube privada en una VM: costos, credenciales, perfiles IAM, prerrequisitos y apagado |
+| 🗺️ **[Diagrama de arquitectura](docs/diagramas/arquitectura.html)** | Diagrama con logos de toda la solución (también en PNG) |
 | ⚙️ **[CI/CD](docs/GITHUB_ACTIONS_CONFIG.md)** | Workflows de GitHub Actions y secretos necesarios |
 | 📱 **[App móvil — referencia técnica](docs/APP_MOVIL.md)** | Pantallas, contrato de la API y notificaciones |
 | 🔧 **[App móvil — compilar el APK](mobile/README.md)** | Generar el APK con EAS |
