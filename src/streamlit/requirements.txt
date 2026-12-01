@@ -6,6 +6,6 @@ plotly>=5.22
 pandas>=2.0
 psycopg2-binary>=2.9
 google-genai
-pydeck>=0.9
+pydeck>=0.9.3
 reportlab>=4.0
 requests>=2.31
