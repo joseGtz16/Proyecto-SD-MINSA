@@ -77,7 +77,7 @@ services:
   # Misma imagen base que el Dockerfile raiz: carga los DAG con DagBag.
   airflow:
     <<: *repo
-    image: apache/airflow:2.9.1-python3.11@sha256:1553c44823e2787dc1e78d50c39c147792b381adb45d2044d383051d35c8b5c0
+    image: apache/airflow:3.4.0-python3.11@sha256:be92e15d57c5be726fc39a91cd09cce8f7488483b67979e0fb74c1a2c7cfb4e2
 
   # Lint de los workflows de GitHub Actions: son codigo que, si se rompe, rompe el despliegue.
   actionlint:
