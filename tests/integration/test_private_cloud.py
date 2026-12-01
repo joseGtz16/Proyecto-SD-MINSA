@@ -206,8 +206,9 @@ async def _recibir_corrida(ws_url: str, sources: list) -> tuple:
             websockets.connect(f"{ws_url}/ws?types=pipeline.&token={token}") as filtrado:
         for ws in (todos, filtrado):
             assert json.loads(await ws.recv())["kind"] == "hello"
-        run = requests.post(f"{API}/api/v1/pipeline/runs", json={"sources": sources},
-                            headers=headers, timeout=10).json()
+        resp = await asyncio.to_thread(requests.post, f"{API}/api/v1/pipeline/runs",
+                                       json={"sources": sources}, headers=headers, timeout=10)
+        run = resp.json()
         rid, vistos, lotes, fin = run["run_id"], [], 0, None
         deadline = time.time() + 300
         while fin is None and time.time() < deadline:

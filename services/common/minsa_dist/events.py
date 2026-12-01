@@ -49,6 +49,8 @@ class Event:
     event_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     occurred_at: str = field(default_factory=utcnow_iso)
     schema_version: str = SCHEMA_VERSION
+    # Datos de ENTREGA del consumidor (intento actual y maximo). No forma parte del mensaje: no se serializa.
+    delivery: Dict[str, int] = field(default_factory=lambda: {"attempt": 0, "max": 0}, repr=False, compare=False)
 
     @property
     def routing_key(self) -> str:
@@ -61,7 +63,9 @@ class Event:
                      causation_id=self.event_id)
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        data.pop("delivery", None)      # transitorio: nunca viaja en el sobre
+        return data
 
     def to_json(self) -> bytes:
         return json.dumps(self.to_dict(), ensure_ascii=False, default=str).encode("utf-8")
@@ -70,7 +74,7 @@ class Event:
     def from_dict(cls, data: Dict[str, Any], validate_contract: bool = True) -> "Event":
         if validate_contract:
             validate(data)
-        known = {k: data.get(k) for k in cls.__dataclass_fields__ if k in data}
+        known: Dict[str, Any] = {k: data.get(k) for k in cls.__dataclass_fields__ if k in data and k != "delivery"}
         return cls(**known)
 
     @classmethod

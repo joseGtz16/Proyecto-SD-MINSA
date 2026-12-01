@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import threading
+import uuid
 from contextlib import asynccontextmanager
 from typing import List, Optional
 
@@ -36,6 +37,14 @@ from minsa_dist.service import Service, amqp_url, load_mobile_api
 PORT = int(os.getenv("PORT", "8000"))
 CACHE_TTL_S = int(os.getenv("CACHE_TTL_S", "120"))
 DEPLOY_TARGET = os.getenv("DEPLOY_TARGET", "private")
+# Inyeccion de fallos (demo del 2PC): `fail_point` hace que un gold-loader muera con os._exit(137). Apagada por
+# defecto: solo el compose local la enciende (ENABLE_FAULT_INJECTION=true). En Kubernetes o en un despliegue
+# expuesto debe quedar en false: sin esto, cualquiera con acceso al API podia apagar un worker con un POST.
+FAULT_INJECTION = os.getenv("ENABLE_FAULT_INJECTION", "false").lower() in ("1", "true", "yes")
+# Cada simulacion (RPC) bloquea un hilo del threadpool de FastAPI hasta RPC_TIMEOUT_S: se acota la concurrencia
+# para que unas pocas llamadas lentas no dejen sin hilos al resto del API.
+_RPC_SLOTS = threading.BoundedSemaphore(int(os.getenv("RPC_MAX_CONCURRENCY", "8")))
+RPC_TIMEOUT_S = float(os.getenv("RPC_TIMEOUT_S", "90"))
 
 svc = Service("api-service", tags=["protocol:rest", "format:json", "format:xml", "gateway:/api"],
               port=PORT, meta={"openapi": "/api/docs"})
@@ -74,10 +83,15 @@ def requiere(rol: str):
     return _dep
 
 
+# Dependencias RBAC como constantes de modulo: asi se evita llamar funciones en los valores por defecto (B008).
+REQUIERE_ANALISTA = Depends(requiere("analista"))
+REQUIERE_OPERADOR = Depends(requiere("operador"))
+
+
 # ── Caché distribuida (Redis) ─────────────────────────────────────────────────
 def _cache_key(request: Request, fmt: str) -> str:
     raw = f"{request.url.path}?{request.url.query}|{fmt}"
-    return "cache:api:" + hashlib.sha1(raw.encode()).hexdigest()
+    return "cache:api:" + hashlib.sha1(raw.encode(), usedforsecurity=False).hexdigest()
 
 
 def _wants_xml(request: Request) -> bool:
@@ -156,30 +170,49 @@ def predicciones(request: Request, modelo: str, region: Optional[str] = None,
     return cached(request, "predicciones", produce)
 
 
-@app.get("/api/v1/simular", tags=["simulación (RPC)"])
-def simular(request: Request, departamento: str, reduccion_stock: float = 0,
-            incremento_anemia: float = 0):
-    """Invoca al ml-worker por RPC sobre AMQP (request/reply)."""
-    result = RpcClient(amqp_url(), svc.name).call(
-        "ml.rpc.simulate", {"departamento": departamento, "reduccion_stock": reduccion_stock,
-                            "incremento_anemia": incremento_anemia}, timeout=90)
+def _simular(payload: dict) -> dict:
+    """RPC al ml-worker: concurrencia acotada y errores mapeados a codigos HTTP.
+
+    El detalle interno (excepciones del worker, hosts, SQL) va al LOG, nunca al cliente.
+    """
+    if not _RPC_SLOTS.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="demasiadas simulaciones en curso; reintenta en unos segundos")
+    try:
+        result = RpcClient(amqp_url(), svc.name).call("ml.rpc.simulate", payload, timeout=RPC_TIMEOUT_S)
+    except TimeoutError as exc:
+        jlog("RPC de simulación sin respuesta", source=svc.name, level="WARNING", error=str(exc))
+        raise HTTPException(status_code=504, detail="el servicio de simulación no respondió a tiempo") from exc
+    except RuntimeError as exc:                    # sin conexion AMQP tras los reintentos
+        jlog("RPC de simulación sin conexión al broker", source=svc.name, level="ERROR", error=str(exc))
+        raise HTTPException(status_code=503, detail="servicio de simulación no disponible") from exc
+    finally:
+        _RPC_SLOTS.release()
     if "error" in result:
-        raise HTTPException(status_code=400, detail=result["error"])
+        jlog("Simulación rechazada por el ml-worker", source=svc.name, level="WARNING", error=str(result["error"]))
+        raise HTTPException(status_code=400, detail="no se pudo simular el escenario con los parámetros indicados")
+    return result
+
+
+@app.get("/api/v1/simular", tags=["simulación (RPC)"])
+def simular(request: Request, departamento: str = Query(min_length=1, max_length=80),
+            reduccion_stock: float = Query(0, allow_inf_nan=False),
+            incremento_anemia: float = Query(0, allow_inf_nan=False)):
+    """Invoca al ml-worker por RPC sobre AMQP (request/reply)."""
+    result = _simular({"departamento": departamento, "reduccion_stock": reduccion_stock,
+                       "incremento_anemia": incremento_anemia})
     return _render(request, "simulacion", result)
 
 
 class AlertaSimulada(BaseModel):
-    departamento: str
-    reduccion_stock: float = 0
-    incremento_anemia: float = 0
+    departamento: str = Field(min_length=1, max_length=80)
+    reduccion_stock: float = Field(default=0, allow_inf_nan=False)
+    incremento_anemia: float = Field(default=0, allow_inf_nan=False)
 
 
 @app.post("/api/v1/simular/alerta", tags=["simulación (RPC)"])
-def simular_alerta(body: AlertaSimulada, user: dict = Depends(requiere("analista"))):
+def simular_alerta(body: AlertaSimulada, user: dict = REQUIERE_ANALISTA):
     """Simulación + notificación. Nube privada: evento -> WebSocket. Nube pública: email SES."""
-    result = RpcClient(amqp_url(), svc.name).call("ml.rpc.simulate", body.model_dump(), timeout=90)
-    if "error" in result:
-        raise HTTPException(status_code=400, detail=result["error"])
+    result = _simular(body.model_dump())
     if result["eess_criticos"] == 0:
         result["alerta"] = {"enviada": False, "motivo": "sin EESS críticos en el escenario"}
     elif DEPLOY_TARGET == "aws":
@@ -209,28 +242,33 @@ class RunRequest(BaseModel):
 
 
 @app.post("/api/v1/pipeline/runs", status_code=202, tags=["pipeline"])
-def create_run(body: RunRequest, user: dict = Depends(requiere("operador"))):
+def create_run(body: RunRequest, user: dict = REQUIERE_OPERADOR,
+               idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key", max_length=200)):
+    """Crea una corrida. Con la cabecera `Idempotency-Key`, repetir la peticion devuelve la MISMA corrida."""
     unknown = set(body.sources) - set(pipeline.SOURCES)
     if unknown:
         raise HTTPException(status_code=400, detail=f"Fuentes desconocidas: {sorted(unknown)}")
     if body.fail_point not in (None, "after_prepare", "after_decision"):
         raise HTTPException(status_code=400, detail="fail_point inválido")
+    if body.fail_point and not FAULT_INJECTION:
+        raise HTTPException(status_code=403, detail="la inyección de fallos está desactivada en este despliegue "
+                                                    "(ENABLE_FAULT_INJECTION)")
     sample = os.getenv("SAMPLE_MODE", "true").lower() in ("1", "true", "yes")
     run_id = pipeline.create_run(body.sources, sample, body.with_ml, user.get("sub", "anonymous"),
-                                 body.fail_point, source=svc.service_id)
+                                 body.fail_point, source=svc.service_id, idempotency_key=idempotency_key)
     return JSONResponse(status_code=202, headers={"Location": f"/api/v1/pipeline/runs/{run_id}"},
                         content={"run_id": run_id, "status": "running",
                                  "expected_steps": pipeline.expected_steps(body.sources, body.with_ml)})
 
 
 @app.get("/api/v1/pipeline/runs", tags=["pipeline"])
-def list_runs(limit: int = Query(20, le=200)):
+def list_runs(limit: int = Query(20, ge=1, le=200)):
     return json.loads(json.dumps(pipeline.list_runs(limit), default=str))
 
 
 @app.get("/api/v1/pipeline/runs/{run_id}", tags=["pipeline"])
-def get_run(request: Request, run_id: str):
-    run = pipeline.get_run(run_id)
+def get_run(request: Request, run_id: uuid.UUID):
+    run = pipeline.get_run(str(run_id))          # uuid.UUID: un id mal formado es 422, no un 500 de la base de datos
     if not run:
         raise HTTPException(status_code=404, detail="corrida no encontrada")
     return _render(request, "run", run)
