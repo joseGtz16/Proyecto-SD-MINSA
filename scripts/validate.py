@@ -149,11 +149,13 @@ _BUILT: set[str] = set()
 def _ensure_built(service: str) -> None:
     """Construye la imagen de la herramienta ANTES de usarla (en CI no existe). Asi el `run` posterior,
     que recibe datos por stdin, no mezcla su salida con la del build."""
-    if service in _BUILT or service not in ("python",):
+    if service in _BUILT or service not in ("python", "airflow"):
         return
-    p = run([*COMPOSE_TOOLS, "build", service])
+    # `python` se construye desde tools/python/Dockerfile; `airflow` es una imagen fijada por digest que hay que descargar.
+    accion = "build" if service == "python" else "pull"
+    p = run([*COMPOSE_TOOLS, accion, service])
     if p.returncode != 0:
-        raise RuntimeError(f"no se pudo construir la imagen de herramientas '{service}': {_tail(p.stderr + p.stdout)}")
+        raise RuntimeError(f"no se pudo preparar la imagen de herramientas '{service}' ({accion}): {_tail(p.stderr + p.stdout)}")
     _BUILT.add(service)
 
 
@@ -450,7 +452,7 @@ def step_dags(ctx) -> list[Result]:
     env = ["-e", "PYTHONPATH=/work:/work/src", "-e", "S3_BUCKET=bucket-de-prueba", "-e", "AWS_DEFAULT_REGION=us-east-1",
            "-e", "AIRFLOW_HOME=/tmp/airflow", "-e", "AIRFLOW__CORE__LOAD_EXAMPLES=False", "-e", "PYTHONDONTWRITEBYTECODE=1"]
     p = tool("airflow", "python", "-c", script, extra=env, timeout=900)
-    detalle = _tail(p.stdout + p.stderr, 8)
+    detalle = _tail(p.stdout, 8) or _tail(p.stderr, 8)
     return [Result("dags/", "dagbag", PASS if p.returncode == 0 else FAIL, detalle)]
 
 
