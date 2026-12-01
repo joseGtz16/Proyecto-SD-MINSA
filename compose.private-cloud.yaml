@@ -275,7 +275,7 @@ services:
   # Usuario "admin"; la contraseña la genera Airflow standalone y aparece en los logs.
   airflow:
     profiles: ["airflow"]
-    image: apache/airflow:2.9.1-python3.11
+    image: apache/airflow:3.4.0-python3.11
     command: standalone
     environment:
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
