@@ -40,7 +40,7 @@ jobs:
           python-version: ${{ env.ORQUESTADOR_PYTHON }}
       - name: validate fast
         run: python scripts/validate.py fast --report validation-fast.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: validation-fast
@@ -59,7 +59,7 @@ jobs:
           python-version: ${{ env.ORQUESTADOR_PYTHON }}
       - name: validate pr
         run: python scripts/validate.py pr --skip-builds --report validation-pr.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: validation-pr
