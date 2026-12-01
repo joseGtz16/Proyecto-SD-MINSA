@@ -28,7 +28,7 @@ x-airflow-common: &airflow-common
 
 services:
   postgres:
-    image: postgres:13-alpine
+    image: postgres:19-alpine
     environment:
       - POSTGRES_USER=airflow
       - POSTGRES_PASSWORD=airflow

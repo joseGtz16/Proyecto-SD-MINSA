@@ -98,7 +98,7 @@ services:
     restart: unless-stopped
 
   postgres-dw:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     # max_prepared_transactions es imprescindible para el 2PC. Memoria acotada: la demo usa MB, no GB.
     command: >
       postgres -c max_prepared_transactions=20 -c shared_buffers=128MB
@@ -117,7 +117,7 @@ services:
     restart: unless-stopped
 
   postgres-catalog:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     command: >
       postgres -c max_prepared_transactions=20 -c shared_buffers=64MB
       -c work_mem=4MB -c maintenance_work_mem=32MB -c effective_cache_size=128MB
