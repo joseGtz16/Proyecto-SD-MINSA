@@ -247,7 +247,7 @@ services:
 
   # ── API Gateway ───────────────────────────────────────────────────────────
   gateway:
-    image: nginx:1.27-alpine
+    image: nginx:1.31-alpine
     mem_limit: 64m
     ports: ["${GATEWAY_BIND:-0.0.0.0}:${GATEWAY_PORT:-80}:80"]
     volumes:
