@@ -1,0 +1,51 @@
+# Configuracion de herramientas de calidad (no es un paquete instalable).
+# Las herramientas corren dentro de contenedores fijados por digest: ver tools/ y scripts/validate.sh.
+
+[tool.ruff]
+target-version = "py311"          # = Docker, CI y runtime de Lambda
+line-length = 120
+extend-exclude = ["mobile", "terraform", "node_modules", ".venv", "docs/benchmarks"]
+
+[tool.ruff.lint]
+# Reglas elegidas por su valor para detectar DEFECTOS, medido sobre este repo (ruff 0.17.6):
+#   E, F      errores de sintaxis/estilo con efecto real y nombres sin definir o sin usar
+#   B         bugbear: closures en bucles (B023), zip sin strict (B905), defaults mutables...
+#   PIE, C4   construcciones redundantes que suelen esconder errores
+#   BLE       `except Exception` sin justificar (robustez)
+#   ASYNC     llamadas bloqueantes dentro de `async def` (bloquean el event loop)
+#   PLE       errores de pylint
+#   W605      secuencias de escape invalidas
+#   S202..    deserializacion/descarga inseguras: tarfile, pickle, marshal, eval, md5/sha1, urlopen, yaml.load
+#
+# Reglas cosmeticas EXCLUIDAS a proposito (medido: 431 avisos en total, 227 de ellos UP006/UP035/UP037/
+# UP045 = modernizar anotaciones y 113 de espacios en blanco). Cambiarlas tocaria decenas de archivos de
+# negocio sin eliminar ningun defecto. La higiene de espacios y finales de linea la cubre .editorconfig,
+# y el formato se comprueba solo en los archivos modificados (pre-commit), no en un reformateo masivo.
+select = [
+  "E", "F", "B", "PIE", "C4", "BLE", "ASYNC", "PLE", "W605",
+  "S202", "S301", "S302", "S307", "S310", "S324", "S506",
+]
+ignore = [
+  "E501",   # longitud de linea: es asunto del formateador, no del lint
+  "C408",   # dict(a=1) vs {"a": 1}: cosmetico (22 sitios, casi todos kwargs de Plotly), no un defecto
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI usa Depends()/Query() como valor por defecto de forma canonica: no es el defecto B008.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Body"]
+
+[tool.ruff.lint.per-file-ignores]
+# Estos modulos preparan sys.path (para encontrar src/ en Lambda, Batch y Airflow) antes de importar.
+"src/03_gold/*.py" = ["E402"]
+"src/streamlit/app.py" = ["E402"]
+"dags/*.py" = ["E402"]
+"tests/**" = ["B011", "BLE001"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+files = ["services/common/minsa_dist"]

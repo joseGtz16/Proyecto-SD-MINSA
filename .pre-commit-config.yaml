@@ -1,0 +1,27 @@
+# Ganchos de pre-commit. Instalar una vez:   pip install pre-commit && pre-commit install
+#
+# En lugar de instalar cada herramienta en tu PC, el gancho ejecuta el MISMO orquestador que el CI
+# (scripts/validate.py), que corre cada herramienta en su contenedor fijado por digest. Asi lo que pasa
+# en local es exactamente lo que pasara en CI. Requiere Docker y Python >= 3.9.
+repos:
+  - repo: local
+    hooks:
+      - id: validate-fast
+        name: validate fast (sintaxis por archivo, EOL, ruff, secretos, cobertura)
+        entry: python scripts/validate.py fast
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
+  # Higiene basica que no necesita contenedores
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=2048]
+        exclude: '\.(png|pbix)$'

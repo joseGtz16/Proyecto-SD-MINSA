@@ -1,0 +1,90 @@
+# Herramientas de validacion: UNA imagen por herramienta, fijada por tag Y digest.
+#
+# Por que un compose y no un .env: Dependabot (ecosistema "docker-compose", directorio /tools)
+# entiende este formato y propone la actualizacion de tag+digest. Ver .github/dependabot.yml.
+# scripts/check_tool_digests.sh falla si algun `image:` pierde su @sha256, asi la garantia no
+# depende de que Dependabot se adelante.
+#
+# Uso (lo hace scripts/validate.py; no hace falta invocarlo a mano):
+#   docker compose -f tools/docker-compose.tools.yml run --rm --entrypoint <bin> <servicio> <args>
+#
+# El repo se monta de SOLO LECTURA en /work: las herramientas nunca modifican tu arbol de trabajo.
+name: minsa-tools
+
+x-repo: &repo
+  working_dir: /work
+  volumes:
+    - ..:/work:ro
+
+services:
+  # Python 3.11 (= Docker, CI y Lambda) con las dependencias EXACTAS de produccion.
+  # Se construye desde tools/python/Dockerfile, cuya base tambien va fijada por digest.
+  python:
+    <<: *repo
+    build:
+      context: ..
+      dockerfile: tools/python/Dockerfile
+    image: minsa-tools-python:dev
+
+  node:
+    <<: *repo
+    image: node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
+
+  terraform:
+    <<: *repo
+    image: hashicorp/terraform:1.14.8@sha256:42ecfb253183ec823646dd7859c5652039669409b44daa72abf57112e622849a
+
+  kubeconform:
+    <<: *repo
+    image: ghcr.io/yannh/kubeconform:v0.6.7@sha256:0925177fb05b44ce18574076141b5c3d83235e1904d3f952182ac99ddc45762c
+
+  # kubectl + kustomize (para renderizar k8s/overlays/dev sin depender del kubectl del host)
+  k8s:
+    <<: *repo
+    image: alpine/k8s:1.31.2@sha256:d489e3c7a6221af7394bc54a1498b641ada49ca51c344630966a62411b91a3df
+
+  nginx:
+    <<: *repo
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    # `nginx -t` resuelve los nombres de los upstream: se apuntan a localhost solo para validar la sintaxis
+    extra_hosts:
+      - "api-service:127.0.0.1"
+      - "soap-service:127.0.0.1"
+      - "realtime-gateway:127.0.0.1"
+      - "airflow-webserver:127.0.0.1"
+
+  hadolint:
+    <<: *repo
+    image: ghcr.io/hadolint/hadolint:v2.12.0@sha256:30a8fd2e785ab6176eed53f74769e04f125afb2f74a6c52aef7d463583b6d45e
+
+  shellcheck:
+    <<: *repo
+    image: koalaman/shellcheck:v0.10.0@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb
+
+  gitleaks:
+    <<: *repo
+    image: ghcr.io/gitleaks/gitleaks:v8.18.4@sha256:75bdb2b2f4db213cde0b8295f13a88d6b333091bbfbf3012a4e083d00d31caba
+
+  trivy:
+    <<: *repo
+    image: ghcr.io/aquasecurity/trivy:0.58.0@sha256:b88012e2a0a309d6a8a00463d4e63e5e513377fb74eccbc8f9b0f8f81940ebeb
+
+  # Ubuntu 22.04 = la AMI de Airflow: sirve para comprobar que las versiones apt fijadas existen.
+  ubuntu:
+    <<: *repo
+    image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+
+  # Misma imagen base que el Dockerfile raiz: carga los DAG con DagBag.
+  airflow:
+    <<: *repo
+    image: apache/airflow:2.9.1-python3.11@sha256:1553c44823e2787dc1e78d50c39c147792b381adb45d2044d383051d35c8b5c0
+
+  # Lint de los workflows de GitHub Actions: son codigo que, si se rompe, rompe el despliegue.
+  actionlint:
+    <<: *repo
+    image: rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9
+
+  # La app movil (Expo SDK 58 / React Native 0.88) EXIGE Node >= 22.13; el gateway sigue en Node 20.
+  node-mobile:
+    <<: *repo
+    image: node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a

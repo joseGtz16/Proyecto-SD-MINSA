@@ -1,0 +1,49 @@
+# Normalizacion de finales de linea. Cada patron va en SU PROPIA linea:
+# .gitattributes no admite agrupar patrones con "|" ni con llaves.
+#
+# El indice de git ya guarda LF. En Windows con core.autocrlf=true el arbol de trabajo
+# se extrae con CRLF, lo que rompe scripts de shell, Dockerfiles y archivos de
+# configuracion que se montan dentro de contenedores Linux. Fijar eol=lf lo evita.
+
+* text=auto
+
+# --- Codigo ---
+*.py text eol=lf
+*.js text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.sh text eol=lf
+*.sql text eol=lf
+
+# --- Configuracion e infraestructura ---
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.conf text eol=lf
+*.tf text eol=lf
+*.tfvars text eol=lf
+*.example text eol=lf
+*.env text eol=lf
+Dockerfile text eol=lf
+Dockerfile.* text eol=lf
+*.Dockerfile text eol=lf
+.dockerignore text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+.editorconfig text eol=lf
+
+# --- Documentacion ---
+*.md text eol=lf
+*.html text eol=lf
+
+# --- Binarios: nunca convertir ---
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pbix binary
+*.zip binary
+*.pkl binary
+*.parquet binary

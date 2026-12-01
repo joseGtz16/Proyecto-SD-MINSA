@@ -12,8 +12,16 @@ on:
       - 'terraform/**'
       - 'src/01_bronze/lambdas/**'
 
+permissions:
+  contents: read
+
 jobs:
+  # Nada se planifica ni se aplica si el CI no esta en verde.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   plan:
+    needs: ci
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -28,6 +36,8 @@ jobs:
         run: |
           chmod +x scripts/deploy_lambdas.sh
           ./scripts/deploy_lambdas.sh
+          chmod +x scripts/deploy_mobile_api.sh
+          ./scripts/deploy_mobile_api.sh
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -58,6 +68,7 @@ jobs:
           terraform plan -no-color
 
   apply:
+    needs: ci
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: prod          # aprobación manual antes del apply
@@ -95,7 +106,10 @@ jobs:
           TF_VAR_gemini_api_key:            ${{ secrets.GEMINI_API_KEY }}
           TF_VAR_digemid_umbral_meses:      ${{ secrets.DIGEMID_UMBRAL_MESES }}
           TF_VAR_anomaly_score_threshold:   ${{ secrets.ANOMALY_SCORE_THRESHOLD }}
+        # Se aplica EXACTAMENTE el plan generado en este mismo job (no un `apply -auto-approve` que replanifica).
+        # El plan se muestra en el log y no se sube como artefacto: puede contener valores sensibles.
         run: |
           cd terraform
           terraform init
-          terraform apply -auto-approve
+          terraform plan -no-color -out=tfplan
+          terraform apply tfplan

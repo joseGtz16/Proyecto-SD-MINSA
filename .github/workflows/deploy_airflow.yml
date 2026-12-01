@@ -12,8 +12,16 @@ on:
       - 'compose.yaml'
       - 'requirements.txt'
 
+permissions:
+  contents: read
+
 jobs:
+  # No se despliega nada si el CI no esta en verde.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: ci
     runs-on: ubuntu-latest
     environment: prod          # requiere aprobación manual del entorno
     steps:
@@ -21,11 +29,8 @@ jobs:
 
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
-      - name: Lint + sintaxis
-        run: |
-          pip install ruff
-          ruff check src dags || true
-          python -m compileall -q src dags
+      # El lint (ruff bloqueante), los tipos, las pruebas y la carga de los DAG los hace el job `ci`
+      # del que depende este despliegue; aqui ya no hay un `ruff ... || true` que no bloquea nada.
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -124,7 +129,11 @@ jobs:
 
             echo "Health check OK! Haciendo push de la imagen a ECR para AWS Batch Fargate..."
             aws ecr get-login-password --region ${{ secrets.AWS_REGION }} | docker login --username AWS --password-stdin ${{ secrets.ECR_REGISTRY }}
+            # Ademas de :latest (que usan las job definitions de Batch) se publica un tag INMUTABLE con el
+            # SHA del commit: permite saber que codigo corre y volver atras.
             docker tag "minsa-anemia-data-pipeline-airflow-scheduler:latest" "${{ secrets.ECR_REGISTRY }}/${{ secrets.ECR_REPOSITORY }}:latest"
+            docker tag "minsa-anemia-data-pipeline-airflow-scheduler:latest" "${{ secrets.ECR_REGISTRY }}/${{ secrets.ECR_REPOSITORY }}:${{ github.sha }}"
             docker push "${{ secrets.ECR_REGISTRY }}/${{ secrets.ECR_REPOSITORY }}:latest"
+            docker push "${{ secrets.ECR_REGISTRY }}/${{ secrets.ECR_REPOSITORY }}:${{ github.sha }}"
 
             docker system prune -f && docker builder prune -f
