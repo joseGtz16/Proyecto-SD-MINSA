@@ -27,6 +27,7 @@ import boto3
 import numpy as np
 import pandas as pd
 import psycopg2
+from botocore.exceptions import ClientError
 from psycopg2.extras import execute_values
 from psycopg2.extensions import register_adapter, AsIs
 
@@ -49,14 +50,22 @@ def log(m, **kw):
 
 
 def _read_csv(prefix, subpath):
-    """Lee un CSV de S3."""
+    """Lee un CSV de S3.
+
+    Solo la AUSENCIA del objeto (el modelo no produjo predicciones) se trata como
+    "sin datos". Cualquier otro error (permisos, red, CSV corrupto) se propaga: antes
+    se devolvia un DataFrame vacio, la tabla se omitia y la purga posterior borraba la
+    version anterior, dejando la tabla que lee la app movil en 0 filas sin ningun error.
+    """
     key = f"{prefix}{subpath}"
     try:
         body = S3.get_object(Bucket=BUCKET, Key=key)["Body"].read()
-        return pd.read_csv(io.BytesIO(body))
-    except Exception as exc:
-        log(f"No se pudo leer {key}: {exc}", level="WARNING")
-        return pd.DataFrame()
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            log(f"No existe {key}: el modelo no produjo predicciones", level="WARNING")
+            return pd.DataFrame()
+        raise
+    return pd.read_csv(io.BytesIO(body))
 
 
 def _f(v):
@@ -127,23 +136,32 @@ def _asegurar_columnas_medicamento(cur, conn=None):
     que alguien se acuerde es como no tener la migración. Equivale a
     sql/ddl/05_pred_cobertura_medicamento.sql.
     """
-    columnas = {"codigo_med": "VARCHAR(30)",
-                "nombre_med": "VARCHAR(200)",
-                "categoria_med": "VARCHAR(40)",
-                # Probabilidad de desabastecimiento el mes que viene (0-1). Es la
-                # salida real del modelo; meses_cobertura_pred pasó a ser contexto.
-                "riesgo_pred": "NUMERIC(6,4)"}
-    cur.execute("""SELECT column_name FROM information_schema.columns
-                   WHERE table_name = 'pred_cobertura'""")
+    _asegurar_columnas(cur, "pred_cobertura", {
+        "codigo_med": "VARCHAR(30)",
+        "nombre_med": "VARCHAR(200)",
+        "categoria_med": "VARCHAR(40)",
+        # Probabilidad de desabastecimiento el mes que viene (0-1). Es la
+        # salida real del modelo; meses_cobertura_pred pasó a ser contexto.
+        "riesgo_pred": "NUMERIC(6,4)"}, conn, "migración 05")
+    # Equivale a sql/ddl/04_ml_anemia_risk.sql: sin estas columnas el INSERT de
+    # _load_anemia falla si nadie ejecuto el .sql a mano.
+    _asegurar_columnas(cur, "pred_anemia", {
+        "riesgo_tamizaje_prob": "NUMERIC(6,4)",
+        "riesgo_tamizaje_pred": "BOOLEAN"}, conn, "migración 04")
+
+
+def _asegurar_columnas(cur, tabla, columnas, conn, etiqueta):
+    """Añade las columnas que falten. `tabla` y `columnas` son constantes internas."""
+    cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = %s", (tabla,))
     existentes = {r[0] for r in cur.fetchall()}
     for col, tipo in columnas.items():
         if col in existentes:
             continue
-        # Redshift no soporta ADD COLUMN IF NOT EXISTS.
-        cur.execute(f"ALTER TABLE pred_cobertura ADD COLUMN {col} {tipo};")
+        # Redshift no soporta ADD COLUMN IF NOT EXISTS: por eso se consulta antes.
+        cur.execute(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo};")
         if conn is not None:
             conn.commit()
-        log(f"pred_cobertura: columna '{col}' añadida (migración 05)")
+        log(f"{tabla}: columna '{col}' añadida ({etiqueta})")
 
 
 def _load_cobertura(cur, version):
@@ -212,8 +230,14 @@ def _load_anomalias(cur, version):
     return len(rows)
 
 
-def _purgar_versiones_antiguas(cur, version):
-    """Deja SOLO la versión que se acaba de cargar.
+TABLAS_PRED = ("pred_anemia", "pred_cobertura", "pred_anomalias")
+
+
+def _purgar_versiones_antiguas(cur, version, cargadas):
+    """Deja SOLO la versión que se acaba de cargar, en las tablas que SI recibieron datos.
+
+    `cargadas` mapea tabla -> filas insertadas. Una tabla con 0 filas nuevas NO se purga:
+    purgar sin haber cargado la version nueva dejaba la tabla vacia.
 
     Cada _load_* hace `DELETE ... WHERE version = %s` antes de insertar, lo que lo
     hace idempotente para SU versión — pero no borra las anteriores. Y como ningún
@@ -222,7 +246,10 @@ def _purgar_versiones_antiguas(cur, version):
     421.908 predicciones cuando solo había 210.954, y el conteo de alertas de la app
     salía al doble. Las tablas son un snapshot del último modelo, no un histórico.
     """
-    for tabla in ["pred_anemia", "pred_cobertura", "pred_anomalias"]:
+    for tabla in TABLAS_PRED:
+        if not cargadas.get(tabla):
+            log(f"{tabla}: sin datos nuevos; se conservan las versiones anteriores", level="WARNING")
+            continue
         cur.execute(f"DELETE FROM {tabla} WHERE version <> %s", (version,))
         if cur.rowcount:
             log(f"{tabla}: purgadas {cur.rowcount:,} filas de versiones anteriores")
@@ -240,13 +267,22 @@ def stage_dimensions(cur, data):
     _asegurar_columnas_medicamento(cur)
 
 
+def _cargar_todo(cur, version):
+    """Carga las 3 tablas y devuelve filas por tabla. Sin ninguna prediccion es un ERROR:
+    el paso depende de ml.anemia y ml.digemid, asi que no tener nada indica un fallo aguas arriba."""
+    cargadas = {"pred_anemia": _load_anemia(cur, version),
+                "pred_cobertura": _load_cobertura(cur, version),
+                "pred_anomalias": _load_anomalias(cur, version)}
+    if not sum(cargadas.values()):
+        raise RuntimeError("No se cargo ninguna prediccion ML: no existen los CSV de salida de los modelos")
+    return cargadas
+
+
 def stage_facts(cur, data):
     version = data["version"]
-    total = _load_anemia(cur, version)
-    total += _load_cobertura(cur, version)
-    total += _load_anomalias(cur, version)
-    _purgar_versiones_antiguas(cur, version)
-    return total
+    cargadas = _cargar_todo(cur, version)
+    _purgar_versiones_antiguas(cur, version, cargadas)
+    return sum(cargadas.values())
 
 
 def summarize(cur):
@@ -262,18 +298,18 @@ def main():
     log(f"Conectado a {DB['dbname']}@{DB['host']}")
 
     version = extract()["version"]
-    total = 0
 
-    total += _load_anemia(cur, version)
-    conn.commit()
+    # La migracion de esquema se confirma aparte (es idempotente y no depende de los datos).
     _asegurar_columnas_medicamento(cur, conn)
-    total += _load_cobertura(cur, version)
-    conn.commit()
-    total += _load_anomalias(cur, version)
-    conn.commit()
-
-    _purgar_versiones_antiguas(cur, version)
-    conn.commit()
+    # Carga de las 3 tablas + purga en UNA transaccion: o queda todo o no cambia nada.
+    try:
+        cargadas = _cargar_todo(cur, version)
+        _purgar_versiones_antiguas(cur, version, cargadas)
+        conn.commit()
+    except Exception:  # noqa: BLE001 -- se revierte y se relanza: nunca se traga el error
+        conn.rollback()
+        raise
+    total = sum(cargadas.values())
 
     # Resumen final
     for tabla in ["pred_anemia", "pred_cobertura", "pred_anomalias"]:

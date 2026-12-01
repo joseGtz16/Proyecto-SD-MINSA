@@ -44,7 +44,7 @@ def _enviar_correo_ses(subject: str, html_body: str):
             }
         )
         print(f"Notificación SES despachada con éxito. MessageId: {response['MessageId']}")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- una alerta fallida no debe romper el DAG; se registra
         print(f"Error crítico interactuando con AWS SES: {e}")
 
 

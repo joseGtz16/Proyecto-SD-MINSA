@@ -95,7 +95,8 @@ def select_files():
     keys = [o["Key"] for page in paginator.paginate(Bucket=BUCKET, Prefix="bronze/digemid/")
             for o in page.get("Contents", []) if o["Key"].lower().endswith(".xlsx")]
     if not keys:
-        log("ERROR: no hay .xlsx en bronze/digemid/"); sys.exit(1)
+        log("ERROR: no hay .xlsx en bronze/digemid/")
+        sys.exit(1)
     env = os.getenv("DIGEMID_PERIODOS", "").strip()
     if env.lower() in ("all", "*", "todos"):
         # Backfill completo: el panel (EESS x medicamento x mes) que necesita el
@@ -117,11 +118,15 @@ def select_files():
     return sel
 
 
-def process_key(key):
-    """Worker del Pool: descarga UN Excel de Bronze y devuelve sus filas relevantes.
+def process_key_strict(key):
+    """Descarga UN Excel de Bronze y devuelve sus filas relevantes. PROPAGA cualquier error.
 
     Cada proceso abre su propio cliente boto3 (no son seguros de compartir entre
     procesos) y su propio archivo temporal (el Pool corre varios a la vez).
+
+    Lo usa el worker distribuido (services/silver-worker): un error debe llegar a RabbitMQ para que se reintente
+    y, agotados los reintentos, falle el paso. Antes se devolvia `[]`, la particion se daba por "hecha" y el
+    reduce escribia Silver con datos incompletos sin que nada fallara.
     """
     s3 = make_s3_client(ARGS)
     _, periodo_file = parse_key(key)
@@ -129,19 +134,26 @@ def process_key(key):
     try:
         s3.download_file(BUCKET, key, local)
         return key, read_detalle(local, periodo_file)
-    except Exception as exc:                                    # noqa: BLE001
-        log(f"FALLO {os.path.basename(key)}: {exc}")
-        return key, []
     finally:
         if os.path.exists(local):
             os.remove(local)
+
+
+def process_key(key):
+    """Worker del Pool (ejecucion en un solo contenedor): un fallo devuelve (key, None) para que main() lo cuente."""
+    try:
+        return process_key_strict(key)
+    except Exception as exc:  # noqa: BLE001 -- el Pool no propaga excepciones tipadas; main() decide con el recuento
+        log(f"FALLO {os.path.basename(key)}: {exc}")
+        return key, None
 
 
 def read_detalle(local, periodo_file):
     wb = openpyxl.load_workbook(local, read_only=True, data_only=True)
     det = [s for s in wb.sheetnames if s not in ("RESUMEN", "DESABASTECIDO", "SUBSTOCK")]
     if not det:
-        wb.close(); return []
+        wb.close()
+        return []
     ws = wb[det[0]]
     idx = None
     out = []
@@ -154,7 +166,7 @@ def read_detalle(local, periodo_file):
         nom = str(row[idx["nombre_med"]] or "").strip() if "nombre_med" in idx else ""
         if not nom or not relevante(nom):
             continue
-        def g(c):
+        def g(c, idx=idx, row=row):  # ligados: se usa dentro de esta misma iteracion
             i = idx.get(c)
             return row[i] if i is not None and i < len(row) else None
         cod = str(g("codigo_pre") or "").strip()
@@ -192,13 +204,25 @@ def main():
     t0 = time.time()
     records = []
     done = 0
+    fallidos = []
     with Pool(workers) as pool:
         for key, recs in pool.imap_unordered(process_key, files):
-            records.extend(recs)
             done += 1
+            if recs is None:
+                fallidos.append(key)
+                log(f"[{done}/{len(files)}] {os.path.basename(key)}: FALLO (no se incluye)")
+                continue
+            records.extend(recs)
             log(f"[{done}/{len(files)}] {os.path.basename(key)}: {len(recs)} filas "
                 f"({time.time() - t0:.0f}s, {len(records):,} acumuladas)")
 
+    # Un archivo que falla se omitia y Silver se SOBRESCRIBIA con datos parciales sin ningun error.
+    # Ahora el job falla si los archivos fallidos superan la tolerancia (por defecto 0).
+    tolerancia = int(os.getenv("DIGEMID_MAX_FAILED_FILES", "0"))
+    if len(fallidos) > tolerancia:
+        log(f"ERROR: {len(fallidos)} archivo(s) fallaron (tolerancia {tolerancia}); no se sobrescribe Silver "
+            f"con datos parciales: {[os.path.basename(k) for k in fallidos]}")
+        sys.exit(1)
     finalize(records, t0)
 
 
@@ -210,7 +234,8 @@ def finalize(records, t0=None):
     """
     t0 = t0 or time.time()
     if not records:
-        log("ERROR: no se extrajo ningún registro."); sys.exit(1)
+        log("ERROR: no se extrajo ningún registro.")
+        sys.exit(1)
 
     df = pd.DataFrame(records)
     df = df[df["codigo_med"].str.len() > 0]

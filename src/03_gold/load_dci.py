@@ -141,7 +141,7 @@ def stage_facts(cur, data):
     f["id_tiempo"] = pd.to_datetime(dci["fecha"]).dt.date.map(map_t)
     f["id_establecimiento"] = dci["cod_norm"].map(map_e)
     f["id_geografia"] = dci["ubigeo"].map(map_g)
-    f["id_paciente"] = pd.Series(list(zip(dci["sexo"], dci["grupo_edad"]))).map(map_p)
+    f["id_paciente"] = pd.Series(list(zip(dci["sexo"], dci["grupo_edad"], strict=True))).map(map_p)
     f["dx_te"] = dci["dx_te"].values
     f["edad_meses"] = dci["edad_meses"].values
     f["peso"] = dci["peso"].values

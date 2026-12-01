@@ -19,9 +19,11 @@ Runtime: Python 3.11 · Handler: handler.lambda_handler
 from __future__ import annotations
 
 import json
+import math
 import os
 import urllib.request
 from datetime import datetime
+from html import escape as _esc
 
 import boto3
 
@@ -75,9 +77,29 @@ def _query(sql: str, params=None) -> list[dict]:
     cur = _conn().cursor()
     cur.execute(sql, params or ())
     cols = [d[0] for d in cur.description]
-    rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+    rows = [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
     cur.close()
     return rows
+
+
+MAX_DEPARTAMENTO = 80
+
+
+def _like(texto: str) -> str:
+    """Patron LIKE a partir de texto del USUARIO: escapa \\, % y _. Sin esto, `%` coincidia con todo y `_` con
+    cualquier caracter, y el parametro permitia recorrer la tabla entera en vez de filtrar por un departamento."""
+    return "%" + texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _numero(valor, nombre: str) -> float:
+    """Convierte a float finito o lanza ValueError con un mensaje SEGURO (es nuestro, no de una excepcion interna)."""
+    try:
+        x = float(valor)
+    except (TypeError, ValueError):
+        raise ValueError(f"'{nombre}' debe ser un numero") from None
+    if not math.isfinite(x):
+        raise ValueError(f"'{nombre}' debe ser un numero finito")
+    return x
 
 
 def _resp(status: int, body) -> dict:
@@ -141,7 +163,7 @@ Sé detallado y exhaustivo con los números del escenario."""
     req = urllib.request.Request(url, data=payload,
                                  headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310 -- URL https de host fijo (googleapis), sin entrada del usuario
             doc = json.loads(r.read().decode("utf-8"))
         return doc["candidates"][0]["content"]["parts"][0]["text"].strip()
     except Exception as exc:  # noqa: BLE001
@@ -367,7 +389,7 @@ def get_predicciones(modelo: str, region: str | None, periodo: str | None) -> di
     params: list = []
     if region and region != "(todos)":
         sql += " AND UPPER(p.departamento) LIKE UPPER(%s)"
-        params.append(f"%{region}%")
+        params.append(_like(str(region)[:MAX_DEPARTAMENTO]))
     if periodo and periodo != "(todos)":
         sql += " AND p.periodo = %s"
         params.append(periodo)
@@ -395,7 +417,7 @@ def simular(departamento: str, reduccion_stock: float, incremento_anemia: float)
         WHERE h.id_tiempo = (SELECT MAX(id_tiempo) FROM hecho_stock_medicamento)
           AND UPPER(h.departamento) LIKE UPPER(%s)
         GROUP BY h.departamento, e.nombre, e.codigo_renipress
-    """, (f"%{departamento}%",))
+    """, (_like(departamento),))
 
     criticos = []
     for r in base:
@@ -490,11 +512,11 @@ def enviar_alerta_email(resultado: dict) -> dict:
     recipient = s.get("SES_RECIPIENT", os.getenv("SES_RECIPIENT", ""))
     esc = resultado["escenario"]
     filas = "".join(
-        f"<tr><td style='padding:8px;border-bottom:1px solid #eee'>{c['establecimiento']}</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #eee'>{c['departamento']}</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #eee'>{c['meses_cobertura_actual']}</td>"
+        f"<tr><td style='padding:8px;border-bottom:1px solid #eee'>{_esc(str(c['establecimiento']))}</td>"
+        f"<td style='padding:8px;border-bottom:1px solid #eee'>{_esc(str(c['departamento']))}</td>"
+        f"<td style='padding:8px;border-bottom:1px solid #eee'>{_esc(str(c['meses_cobertura_actual']))}</td>"
         f"<td style='padding:8px;border-bottom:1px solid #eee;color:#d9534f'>"
-        f"<b>{c['meses_cobertura_sim']}</b></td></tr>"
+        f"<b>{_esc(str(c['meses_cobertura_sim']))}</b></td></tr>"
         for c in resultado["criticos"][:20])
     reco = _md_a_html(resultado["recomendacion_gemini"])
     html = f"""<!DOCTYPE html><html><body style="font-family:'Segoe UI',sans-serif;
@@ -508,10 +530,10 @@ def enviar_alerta_email(resultado: dict) -> dict:
         <div style="display:inline-block;background:#f2dede;color:#a94442;
                     padding:6px 12px;border-radius:4px;font-weight:bold">
           ⚠️ {resultado['eess_criticos']} EESS EN ZONA CRÍTICA (SIMULACIÓN)</div>
-        <p><b>Escenario simulado</b> — Departamento: {esc['departamento']} ·
-           Reducción de stock: {esc['reduccion_stock']}% ·
-           Incremento anemia severa: {esc['incremento_anemia']}% ·
-           Umbral: {resultado['umbral_meses']} meses.</p>
+        <p><b>Escenario simulado</b> — Departamento: {_esc(str(esc['departamento']))} ·
+           Reducción de stock: {_esc(str(esc['reduccion_stock']))}% ·
+           Incremento anemia severa: {_esc(str(esc['incremento_anemia']))}% ·
+           Umbral: {_esc(str(resultado['umbral_meses']))} meses.</p>
         <table style="width:100%;border-collapse:collapse">
           <tr style="background:#f8f9fa">
             <th style="padding:8px;text-align:left">EESS</th>
@@ -545,7 +567,7 @@ def lambda_handler(event, context):
     route = event.get("routeKey", "")
     qs = event.get("queryStringParameters") or {}
     path_params = event.get("pathParameters") or {}
-    jlog("Request", route=route, qs=qs)
+    jlog("Request", route=route, qs_keys=sorted(qs))          # solo los NOMBRES de los parametros, no sus valores
 
     try:
         if route == "GET /alertas":
@@ -560,15 +582,25 @@ def lambda_handler(event, context):
 
         if route in ("GET /simular", "POST /simular/alerta"):
             if route.startswith("POST"):
-                body = json.loads(event.get("body") or "{}")
+                try:
+                    body = json.loads(event.get("body") or "{}")
+                except ValueError:
+                    return _resp(400, {"error": "el cuerpo debe ser JSON valido"})
+                if not isinstance(body, dict):
+                    return _resp(400, {"error": "el cuerpo debe ser un objeto JSON"})
                 params = {**body, **qs}
             else:
                 params = qs
-            departamento = params.get("departamento", "")
+            departamento = str(params.get("departamento", "")).strip()
             if not departamento:
                 return _resp(400, {"error": "parámetro 'departamento' requerido"})
-            reduccion = float(params.get("reduccion_stock", 0))
-            incremento = float(params.get("incremento_anemia", 0))
+            if len(departamento) > MAX_DEPARTAMENTO:
+                return _resp(400, {"error": f"'departamento' no puede superar {MAX_DEPARTAMENTO} caracteres"})
+            try:
+                reduccion = _numero(params.get("reduccion_stock", 0), "reduccion_stock")
+                incremento = _numero(params.get("incremento_anemia", 0), "incremento_anemia")
+            except ValueError as exc:                   # mensaje propio y seguro: antes un float("abc") era un 500
+                return _resp(400, {"error": str(exc)})
             resultado = simular(departamento, reduccion, incremento)
 
             if route == "POST /simular/alerta":
@@ -581,5 +613,5 @@ def lambda_handler(event, context):
 
         return _resp(404, {"error": f"ruta no soportada: {route}"})
     except Exception as exc:  # noqa: BLE001
-        jlog("Error no controlado", error=str(exc), route=route)
-        return _resp(500, {"error": str(exc)})
+        jlog("Error no controlado", error=str(exc), route=route)        # el detalle va al LOG...
+        return _resp(500, {"error": "error interno"})                    # ...y nunca al cliente (host, esquema, SQL)

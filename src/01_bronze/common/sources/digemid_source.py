@@ -140,7 +140,7 @@ def _generate_pending_months(already_ingested: Set[str]) -> List[Tuple[int, int,
                     f"Mes no disponible ({resp.status_code}): "
                     f"{MESES_ES[month]} {year} — omitiendo."
                 )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- un mes no verificable se omite y se sigue con los demas (queda en el log)
             logger.warning(
                 f"Error al verificar {MESES_ES[month]} {year}: {exc} — omitiendo."
             )
@@ -194,7 +194,7 @@ def _scrape_excel_links(page_url: str) -> List[Dict[str, str]]:
     logger.info(
         f"Regiones críticas encontradas: {len(links)} | "
         f"Regiones omitidas: {len(skipped)}",
-        criticas=[l["region"] for l in links],
+        criticas=[lk["region"] for lk in links],
         omitidas=skipped,
     )
     return links
@@ -281,7 +281,7 @@ def _ingest_month(
             })
             logger.info("Subido a S3", region=region, s3_key=s3_key)
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- se acumula el error por elemento y se continua; el llamador decide si el conjunto falla
             logger.error("Error al procesar región", region=region, error=str(exc))
             errors.append({"region": region, "error": str(exc)})
 
@@ -358,7 +358,7 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
 
             all_errors.extend(errors)
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- se acumula el error por elemento y se continua; el llamador decide si el conjunto falla
             logger.error(f"Error fatal ingestando mes {year_month}: {exc}")
             all_errors.append({"year_month": year_month, "error": str(exc)})
             months_failed.append(year_month)
