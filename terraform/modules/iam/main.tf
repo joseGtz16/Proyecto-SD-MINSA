@@ -183,8 +183,8 @@ resource "aws_iam_role_policy" "airflow_ec2" {
         # Permiso PassRole restringido a los roles de ejecución de tu arquitectura
         # (incluye el rol de SageMaker: requerido por CreateAutoMLJob,
         #  CreateTrainingJob y CreateModel lanzados desde los DAGs de ML)
-        Effect   = "Allow"
-        Action   = ["iam:PassRole"]
+        Effect = "Allow"
+        Action = ["iam:PassRole"]
         Resource = compact([
           aws_iam_role.batch_job.arn,
           aws_iam_role.batch_execution.arn,

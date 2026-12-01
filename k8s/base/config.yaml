@@ -30,6 +30,8 @@ data:
   SIEN_ANIOS: "2025"
   GE_THRESHOLD: "0.9"
   AUTH_ENABLED: "false"
+  # Inyeccion de fallos (fail_point del 2PC): apagada. En Kubernetes nadie debe poder matar un worker con un POST.
+  ENABLE_FAULT_INJECTION: "false"
 ---
 # Credenciales de DEMOSTRACIÓN. En un entorno real: Sealed Secrets / External Secrets
 # (p.ej. sincronizado desde AWS Secrets Manager en la nube híbrida).
