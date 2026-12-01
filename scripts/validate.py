@@ -450,7 +450,10 @@ def step_dags(ctx) -> list[Result]:
               "print('DAGS', ','.join(sorted(bag.dag_ids)))\n"
               "sys.exit(1 if bag.import_errors or not bag.dag_ids else 0)\n")
     env = ["-e", "PYTHONPATH=/work:/work/src", "-e", "S3_BUCKET=bucket-de-prueba", "-e", "AWS_DEFAULT_REGION=us-east-1",
-           "-e", "AIRFLOW_HOME=/tmp/airflow", "-e", "AIRFLOW__CORE__LOAD_EXAMPLES=False", "-e", "PYTHONDONTWRITEBYTECODE=1"]
+           "-e", "AIRFLOW_HOME=/tmp/airflow", "-e", "AIRFLOW__CORE__LOAD_EXAMPLES=False",
+           # Como en produccion, Airflow pone la carpeta de DAG en sys.path (`from ml_config import ...`). Sin esto el
+           # resultado dependia del orden de carga: otro DAG hace sys.path.insert y "arreglaba" a los que cargan despues.
+           "-e", "AIRFLOW__CORE__DAGS_FOLDER=/work/dags", "-e", "PYTHONDONTWRITEBYTECODE=1"]
     p = tool("airflow", "python", "-c", script, extra=env, timeout=900)
     detalle = _tail(p.stdout, 8) or _tail(p.stderr, 8)
     return [Result("dags/", "dagbag", PASS if p.returncode == 0 else FAIL, detalle)]
