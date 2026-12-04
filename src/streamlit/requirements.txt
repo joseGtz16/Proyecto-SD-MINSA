@@ -8,4 +8,4 @@ psycopg2-binary>=2.9
 google-genai
 pydeck>=0.9
 reportlab>=4.0
-requests>=2.31
+requests>=2.34.2
