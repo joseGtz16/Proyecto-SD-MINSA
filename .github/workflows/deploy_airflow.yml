@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.11" }
       # El lint (ruff bloqueante), los tipos, las pruebas y la carga de los DAG los hace el job `ci`
       # del que depende este despliegue; aqui ya no hay un `ruff ... || true` que no bloquea nada.

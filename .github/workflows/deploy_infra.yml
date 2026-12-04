@@ -30,7 +30,7 @@ jobs:
       - name: Checkov (IaC security scan)
         uses: bridgecrewio/checkov-action@v12
         with: { directory: terraform, soft_fail: true }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.11" }
       - name: Build Bronze Lambdas (Generar ZIPs)
         run: |
@@ -78,7 +78,7 @@ jobs:
       - name: Checkov (IaC security scan)
         uses: bridgecrewio/checkov-action@v12
         with: { directory: terraform, soft_fail: true }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.11" }
       - name: Build Bronze Lambdas (Generar ZIPs)
         run: |
