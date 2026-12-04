@@ -32,7 +32,7 @@
     "@babel/core": "^7.24.0",
     "@expo/ngrok": "^4.1.0",
     "@types/react": "~19.3.0",
-    "typescript": "~6.0.3"
+    "typescript": "~7.0.2"
   },
   "private": true
 }
