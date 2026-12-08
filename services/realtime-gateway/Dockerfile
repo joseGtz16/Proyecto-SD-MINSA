@@ -1,6 +1,6 @@
 # realtime-gateway (Node.js 20): WebSocket + AMQP + RxJS
 #   docker build -t minsa-realtime:2.0 services/realtime-gateway
-FROM node:20-alpine
+FROM node:26-alpine
 
 ENV NODE_ENV=production
 WORKDIR /app
