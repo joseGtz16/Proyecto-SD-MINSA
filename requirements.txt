@@ -6,8 +6,8 @@ requests
 boto3
 tenacity
 python-dotenv
-beautifulsoup4>=4.12.0
-python-dateutil>=2.9.0
+beautifulsoup4>=4.15.0
+python-dateutil>=4.0.0
 
 # ── Procesamiento / formatos ──
 pandas
@@ -21,5 +21,5 @@ psycopg2-binary
 great-expectations==0.18.22
 
 # ── ML: Entrenamiento e Inferencia en AWS Batch (Fargate) ──
-scikit-learn==1.4.2
+scikit-learn==1.9.1
 joblib
