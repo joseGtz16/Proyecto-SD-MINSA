@@ -15,7 +15,7 @@ pytest==9.2.0
 pytest-cov==7.1.0
 fakeredis[lua]==2.41.0
 httpx==0.29.0
-PyYAML==6.0.3
-types-psycopg2==2.9.21.20261122
+PyYAML==6.0.4
+types-psycopg2==2.9.21.20261204
 types-requests==2.33.0.20261030
 types-PyYAML==6.0.12.20261122
