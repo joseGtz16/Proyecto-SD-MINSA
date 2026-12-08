@@ -2,27 +2,27 @@
 # Versiones fijadas: el mismo build debe reproducirse en cualquier nodo del clúster.
 
 # ── Dominio existente (src/): Bronze, Silver, Gold, ML ──
-requests==2.32.3
-boto3==1.34.162            # >= 1.28: respeta AWS_ENDPOINT_URL_S3 (SeaweedFS) sin cambios de código
-tenacity==8.5.0
-python-dotenv==1.0.1
-beautifulsoup4==4.12.3
-python-dateutil==2.9.0.post0
-numpy==1.26.4
-pandas==2.1.4
-pyarrow==15.0.2
+requests==2.34.2
+boto3==1.44.19            # >= 1.28: respeta AWS_ENDPOINT_URL_S3 (SeaweedFS) sin cambios de código
+tenacity==9.2.1
+python-dotenv==1.2.4
+beautifulsoup4==4.15.0
+python-dateutil==4.0.0
+numpy==2.5.5
+pandas==3.1.2
+pyarrow==26.0.1
 openpyxl==3.1.5
-psycopg2-binary==2.9.9
+psycopg2-binary==2.9.13
 great-expectations==0.18.22
-scikit-learn==1.4.2
-joblib==1.4.2
+scikit-learn==1.9.1
+joblib==1.6.0
 
 # ── Sistema distribuido ──
-pika==1.3.2                # AMQP 0-9-1 (RabbitMQ)
-redis==5.0.8               # locks distribuidos, caché, scatter-gather
-jsonschema==4.23.0         # contratos de eventos
-lxml==5.3.0                # XML / XSD / SOAP
-zeep==4.2.1                # cliente SOAP (demo de interoperabilidad)
-fastapi==0.115.0
-uvicorn==0.30.6
-PyJWT[crypto]==2.9.0       # OIDC / JWT (Keycloak u Okta)
+pika==1.5.1                # AMQP 0-9-1 (RabbitMQ)
+redis==8.2.0               # locks distribuidos, caché, scatter-gather
+jsonschema==4.26.0         # contratos de eventos
+lxml==6.2.1                # XML / XSD / SOAP
+zeep==4.3.3                # cliente SOAP (demo de interoperabilidad)
+fastapi==0.165.1
+uvicorn==0.55.0
+PyJWT[crypto]==2.15.1       # OIDC / JWT (Keycloak u Okta)
