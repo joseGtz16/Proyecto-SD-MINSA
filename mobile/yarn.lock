@@ -2202,10 +2202,10 @@ expo-modules-macros@0.33.0:
     "@expo/modules-macros-win32-arm64" "0.33.0"
     "@expo/modules-macros-win32-x64" "0.33.0"
 
-expo-notifications@~58.1.10:
-  version "58.1.10"
-  resolved "https://registry.yarnpkg.com/expo-notifications/-/expo-notifications-58.1.10.tgz#2f9024826f4dfc13b6a41be5efe3e14776c3c00f"
-  integrity sha512-yhuNo16PrN4XYp5xgHWvClbh+Gri5vHvWE2KC05VW8BOKEaOCOcooK/5I7IouNszZ/0d5pylrj/dzHcDrSb9xA==
+expo-notifications@~58.1.11:
+  version "58.1.11"
+  resolved "https://registry.yarnpkg.com/expo-notifications/-/expo-notifications-58.1.11.tgz#51c968256373f6331cab52f6e27adc6efc8b45d5"
+  integrity sha512-ksnhOJ3P8vZxYD5gZ1FkYbFwQVpi/wN6Bw4kvC6ZP1I+V27kEYpZfz6fCoJ9HF7uSMlH2T0ISB9D0fhlCGH0Mw==
   dependencies:
     "@expo/image-utils" "^0.12.7"
     abort-controller "^3.0.0"
