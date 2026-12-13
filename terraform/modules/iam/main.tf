@@ -49,7 +49,7 @@ resource "aws_iam_role_policy" "lambda_secrets" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["secretsmanager:GetSecretValue"]
-      Resource = "*"
+      Resource = "arn:aws:secretsmanager:*:*:secret:minsa/dw-credentials-??????"
     }]
   })
 }
@@ -81,7 +81,7 @@ resource "aws_iam_role_policy" "batch_job_secrets" {
   role = aws_iam_role.batch_job.id
   policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = "*" }]
+    Statement = [{ Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = "arn:aws:secretsmanager:*:*:secret:minsa/dw-credentials-??????" }]
   })
 }
 
@@ -149,6 +149,11 @@ resource "aws_iam_role_policy" "airflow_ec2" {
         Resource = [var.data_bucket_arn, "${var.data_bucket_arn}/*"]
       },
       {
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = "arn:aws:secretsmanager:*:*:secret:minsa/dw-credentials-??????"
+      },
+      {
         # Permitir listar buckets (para diagnóstico/CLI) al hacer el EC2
         Effect   = "Allow"
         Action   = ["s3:ListAllMyBuckets"]
@@ -165,7 +170,7 @@ resource "aws_iam_role_policy" "airflow_ec2" {
           # v4 ML: Random Cut Forest (Training Job) + reuso de modelos en inferencia
           "sagemaker:CreateTrainingJob", "sagemaker:DescribeTrainingJob", "sagemaker:ListTrainingJobs",
           "sagemaker:ListModels", "sagemaker:DescribeModel",
-          "secretsmanager:GetSecretValue",
+
           "sns:Publish", "ses:SendEmail", "ses:SendRawEmail",
           "logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents",
           "ecr:GetAuthorizationToken",
@@ -200,6 +205,16 @@ resource "aws_iam_role" "mobile_api" {
   name               = "minsa-mobile-api-lambda-role"
   assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
 }
+resource "aws_iam_role_policy_attachment" "mobile_vpc" {
+  count      = var.enable_mobile_vpc ? 1 : 0
+  role       = aws_iam_role.mobile_api.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+}
+
+variable "enable_mobile_vpc" {
+  type = bool
+}
+
 resource "aws_iam_role_policy_attachment" "mobile_api_basic" {
   role       = aws_iam_role.mobile_api.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
@@ -213,7 +228,7 @@ resource "aws_iam_role_policy" "mobile_api" {
       {
         Effect   = "Allow"
         Action   = ["secretsmanager:GetSecretValue"]
-        Resource = "*"
+        Resource = "arn:aws:secretsmanager:*:*:secret:minsa/dw-credentials-??????"
       },
       {
         Effect   = "Allow"

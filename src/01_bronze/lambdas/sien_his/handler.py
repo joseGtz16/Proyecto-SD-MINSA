@@ -77,7 +77,7 @@ def lambda_handler(event, context):
     logger.info("FIN Lambda Bronze", **{k: summary[k] for k in ("source", "status", "duration_s")})
 
     # Si la fuente falló, lanzar excepción para que Airflow/Lambda marquen el intento como fallido
-    if status == "error":
-        raise RuntimeError(f"Ingesta {SOURCE_KEY} falló: {result.get('error')}")
+    if status in ("error", "partial"):
+        raise RuntimeError(f"Ingesta {SOURCE_KEY} falló: {result.get('error') or result.get('errors')}")
 
     return summary

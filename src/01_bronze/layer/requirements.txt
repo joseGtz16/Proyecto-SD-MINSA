@@ -4,4 +4,4 @@ requests>=2.31.0
 tenacity>=8.2.0
 python-dotenv>=1.0.0
 beautifulsoup4>=4.12.0      # usado por digemid_source (scraping HTML)
-python-dateutil>=2.9.0      # usado por digemid_source (relativedelta)
+python-dateutil>=2.9.0,<3      # usado por digemid_source (relativedelta)

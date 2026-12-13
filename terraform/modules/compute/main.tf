@@ -27,21 +27,21 @@ variable "instance_profile" {
 
 resource "aws_security_group" "airflow" {
   name        = "minsa-airflow-sg"
-  description = "Airflow EC2: HTTPS/HTTP publicos, 8080 CERRADO, SSH restringido"
+  description = "Airflow EC2: HTTPS/HTTP restringidos, 8080 CERRADO, SSH restringido"
 
   ingress {
     description = "HTTPS"
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = [var.ssh_allowed_cidr]
   }
   ingress {
     description = "HTTP (redirige a HTTPS via nginx)"
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = [var.ssh_allowed_cidr]
   }
   ingress {
     description = "SSH"
@@ -77,7 +77,7 @@ resource "aws_instance" "airflow" {
     # termina el contenedor nginx de compose.yaml con el certificado que genera scripts/setup_ssl.sh) y el paquete
     # arrancaba un nginx del host que ocupaba el puerto 80 del contenedor.
     apt-get update -y
-    apt-get install -y ca-certificates curl gnupg git
+    apt-get install -y ca-certificates curl gnupg git awscli
     install -m 0755 -d /etc/apt/keyrings
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
     FPR_ESPERADA="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
@@ -98,12 +98,13 @@ resource "aws_instance" "airflow" {
   }
   # IMDSv2 obligatorio: un SSRF en Airflow no puede robar las credenciales del rol de la instancia con un GET simple.
   metadata_options {
-    http_endpoint = "enabled"
-    http_tokens   = "required"
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
   }
 
   root_block_device {
-    volume_size = 16
+    volume_size = 30
     volume_type = "gp3"
     encrypted   = true
   }
@@ -119,4 +120,8 @@ output "public_ip" {
 }
 output "instance_id" {
   value = aws_instance.airflow.id
+}
+
+output "security_group_id" {
+  value = aws_security_group.airflow.id
 }

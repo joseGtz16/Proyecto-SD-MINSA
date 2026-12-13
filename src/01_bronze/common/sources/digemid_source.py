@@ -11,26 +11,31 @@ Regiones críticas seleccionadas (ENDES 2024):
   - Mayor DCI:     Huancavelica, Cajamarca, Amazonas
 
 Estrategia de ingesta:
-  - Primera ejecución: descarga todos los meses desde HISTORICAL_START hasta hoy.
+  - Primera ejecución: descarga un lote desde HISTORICAL_START.
   - Ejecuciones siguientes: solo descarga los meses nuevos aún no ingestados.
   - El estado se guarda en state["digemid"]["ingested_months"] (set de "YYYYMM").
 """
 from __future__ import annotations
 
 import re
+import os
+import time
+import zipfile
+from io import BytesIO
+import unicodedata
 from datetime import datetime
 from dateutil.relativedelta import relativedelta
 from typing import Any, Dict, List, Set, Tuple
 
 import requests
 from bs4 import BeautifulSoup
-from tenacity import retry, stop_after_attempt, wait_exponential
+
 
 from config import (
-    S3_PREFIX_DIGEMID, HTTP_TIMEOUT, DIGEMID_BASE_URL,
+    S3_PREFIX_DIGEMID, DIGEMID_BASE_URL,
     SAMPLE_MODE, SAMPLE_DIGEMID_MONTHS, SAMPLE_DIGEMID_REGIONS,
 )
-from storage.s3_client import upload_bytes
+from storage.s3_client import upload_bytes, key_exists
 from utils.logger import StructuredLogger
 
 logger = StructuredLogger("DigemidSource")
@@ -98,56 +103,26 @@ def _generate_pending_months(already_ingested: Set[str]) -> List[Tuple[int, int,
     Genera la lista de (year, month, page_url) de todos los meses entre
     HISTORICAL_START y el mes actual que aún no han sido ingestados.
 
-    Usa GET (no HEAD) porque DIGEMID bloquea solicitudes HEAD desde scripts.
-    Solo incluye meses cuya página responda HTTP 200.
+    No consulta HTTP durante la planificacion. El mes actual puede estar incompleto.
     """
-    now = datetime.utcnow()
-    pending = []
-
+    end = datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     current = HISTORICAL_START
-    while current <= now:
-        year  = current.year
-        month = current.month
-        ym    = f"{year}{month:02d}"
-
-        if ym in already_ingested:
-            logger.info(f"Mes {ym} ya ingestado, saltando.")
-            current += relativedelta(months=1)
-            continue
-
-        page_url = _build_page_url(year, month)
-
-        try:
-            logger.info(
-                f"Verificando disponibilidad: {MESES_ES[month]} {year}",
-                url=page_url,
-            )
-            # DIGEMID bloquea HEAD; usamos GET con stream=True para no bajar todo el HTML
-            resp = requests.get(
-                page_url,
-                headers=HEADERS,
-                timeout=15,
-                stream=True,
-                allow_redirects=True,
-            )
-            resp.close()  # Liberar conexión sin leer el body completo
-
-            if resp.status_code == 200:
-                logger.info(f"Mes disponible: {MESES_ES[month]} {year}")
-                pending.append((year, month, page_url))
-            else:
-                logger.info(
-                    f"Mes no disponible ({resp.status_code}): "
-                    f"{MESES_ES[month]} {year} — omitiendo."
-                )
-        except Exception as exc:  # noqa: BLE001 -- un mes no verificable se omite y se sigue con los demas (queda en el log)
-            logger.warning(
-                f"Error al verificar {MESES_ES[month]} {year}: {exc} — omitiendo."
-            )
-
+    pending = []
+    while current < end:
+        if current.strftime("%Y%m") not in already_ingested:
+            pending.append((current.year, current.month, _build_page_url(current.year, current.month)))
         current += relativedelta(months=1)
-
     return pending
+
+
+def _get(url):
+    # Separar peticiones. Un 429 termina el lote sin reintentar en caliente.
+    time.sleep(7)
+    response = requests.get(url, headers=HEADERS, timeout=(6, 55))
+    if response.status_code == 429:
+        logger.warning("DIGEMID limita solicitudes", retry_after=response.headers.get("Retry-After"))
+    response.raise_for_status()
+    return response
 
 
 def _scrape_excel_links(page_url: str) -> List[Dict[str, str]]:
@@ -156,8 +131,7 @@ def _scrape_excel_links(page_url: str) -> List[Dict[str, str]]:
     y filtra SOLO las regiones críticas definidas en REGIONES_CRITICAS.
     """
     logger.info("Scrapeando página DIGEMID", url=page_url)
-    resp = requests.get(page_url, headers=HEADERS, timeout=HTTP_TIMEOUT)
-    resp.raise_for_status()
+    resp = _get(page_url)
 
     soup = BeautifulSoup(resp.text, "html.parser")
     links   = []
@@ -200,14 +174,15 @@ def _scrape_excel_links(page_url: str) -> List[Dict[str, str]]:
     return links
 
 
-@retry(stop=stop_after_attempt(3), wait=wait_exponential(min=2, max=30), reraise=True)
 def _download_excel(url: str, region: str) -> bytes:
-    """Descarga el Excel de una región específica con reintentos."""
+    """Descarga el Excel de una región específica."""
     logger.info("Descargando Excel", region=region, url=url)
-    resp = requests.get(url, headers=HEADERS, timeout=HTTP_TIMEOUT)
-    resp.raise_for_status()
+    resp = _get(url)
     size_mb = round(len(resp.content) / 1_048_576, 2)
     logger.info("Excel descargado", region=region, size_mb=size_mb)
+    with zipfile.ZipFile(BytesIO(resp.content)) as book:
+        if "xl/workbook.xml" not in book.namelist():
+            raise ValueError("DIGEMID no entrego un XLSX")
     return resp.content
 
 
@@ -223,13 +198,7 @@ def _ingest_month(
     """
     year_month = f"{year}{month:02d}"
 
-    try:
-        excel_links = _scrape_excel_links(page_url)
-    except Exception as exc:
-        raise RuntimeError(
-            f"No se pudo obtener links de DIGEMID para {year_month}: {exc}"
-        ) from exc
-
+    excel_links = _scrape_excel_links(page_url)
     if not excel_links:
         logger.warning(
             f"Sin regiones críticas en la página de {MESES_ES[month]} {year}",
@@ -253,6 +222,9 @@ def _ingest_month(
         )
 
         try:
+            if key_exists(s3_key):
+                uploaded.append({"region": region, "cached": True, "key": s3_key})
+                continue
             excel_bytes = _download_excel(url, region)
 
             if len(excel_bytes) == 0:
@@ -267,7 +239,7 @@ def _ingest_month(
                 ),
                 metadata={
                     "__ingestion_timestamp": ingestion_ts,
-                    "__source_region":       region,
+                    "__source_region":       unicodedata.normalize("NFKD", region).encode("ascii", "ignore").decode(),
                     "__source_url":          url,
                     "__year_month":          year_month,
                     "__criterio":            "ENDES2024_anemia_DCI_critica",
@@ -282,6 +254,8 @@ def _ingest_month(
             logger.info("Subido a S3", region=region, s3_key=s3_key)
 
         except Exception as exc:  # noqa: BLE001 -- se acumula el error por elemento y se continua; el llamador decide si el conjunto falla
+            if isinstance(exc, requests.RequestException):
+                raise
             logger.error("Error al procesar región", region=region, error=str(exc))
             errors.append({"region": region, "error": str(exc)})
 
@@ -296,7 +270,7 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     Punto de entrada para la ingesta DIGEMID.
 
-    - Primera ejecución: descarga todos los meses desde HISTORICAL_START hasta hoy.
+    - Primera ejecución: descarga un lote desde HISTORICAL_START.
     - Ejecuciones siguientes: solo los meses nuevos no presentes en
       state["digemid"]["ingested_months"].
     """
@@ -337,52 +311,37 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     months_ingested:  List[str]  = []
     months_failed:    List[str]  = []
 
-    for year, month, page_url in pending:
+    limit = SAMPLE_DIGEMID_MONTHS if SAMPLE_MODE else max(1, int(os.getenv("DIGEMID_MONTHS_PER_RUN", "1")))
+    for year, month, page_url in pending[:limit]:
         year_month = f"{year}{month:02d}"
-        logger.info(f"━━ Ingestando {MESES_ES[month]} {year} ━━")
-
         try:
             uploaded, errors = _ingest_month(year, month, page_url, ingestion_ts)
-
-            if uploaded:
-                all_uploaded.extend(uploaded)
-                months_ingested.append(year_month)
-                already_ingested.add(year_month)  # Actualizar en memoria
-                logger.info(
-                    f"Mes {year_month} completado: "
-                    f"{len(uploaded)} subidos, {len(errors)} errores."
-                )
-            else:
-                months_failed.append(year_month)
-                logger.warning(f"Mes {year_month} sin archivos subidos.")
-
-            all_errors.extend(errors)
-
-        except Exception as exc:  # noqa: BLE001 -- se acumula el error por elemento y se continua; el llamador decide si el conjunto falla
-            logger.error(f"Error fatal ingestando mes {year_month}: {exc}")
+        except requests.RequestException as exc:
             all_errors.append({"year_month": year_month, "error": str(exc)})
             months_failed.append(year_month)
+            break
+        all_uploaded.extend(uploaded)
+        if not uploaded or errors:
+            months_failed.append(year_month)
+            all_errors.extend(errors or [{"year_month": year_month, "error": "Sin Excel validos"}])
+            break
+        months_ingested.append(year_month)
+        already_ingested.add(year_month)
 
-    if not all_uploaded:
-        raise RuntimeError(
-            f"No se pudo subir ningún archivo DIGEMID. Errores: {all_errors}"
-        )
+    if not months_ingested:
+        raise RuntimeError(f"DIGEMID pendiente: {all_errors}")
 
-    # ── Persistir estado actualizado ──
     state_patch = {
-        "ingested_months":    sorted(already_ingested),
-        "last_ingested":      ingestion_ts,
-        "total_files_in_s3":  len(already_ingested) * len(REGIONES_CRITICAS),
+        "ingested_months": sorted(already_ingested),
+        "last_ingested": ingestion_ts,
     }
-
     return {
-        "source":            "DIGEMID",
-        "status":            "success",
-        "months_ingested":   months_ingested,
-        "months_failed":     months_failed,
-        "total_uploaded":    len(all_uploaded),
-        "total_errors":      len(all_errors),
-        "uploaded":          all_uploaded,
-        "errors":            all_errors,
-        "historical_start":  HISTORICAL_START.strftime("%Y-%m"),
+        "source": "DIGEMID",
+        "status": "partial" if months_failed else "success",
+        "months_ingested": months_ingested,
+        "months_failed": months_failed,
+        "remaining": len(pending) - len(months_ingested),
+        "total_uploaded": sum(not item.get("cached") for item in all_uploaded),
+        "uploaded": all_uploaded,
+        "errors": all_errors,
     }, state_patch

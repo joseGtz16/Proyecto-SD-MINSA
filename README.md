@@ -556,7 +556,7 @@ Contraste del proyecto con el sílabo del curso (unidades, semanas y laboratorio
 | 🏛️ **[Arquitectura en AWS](docs/ARQUITECTURA.md)** | Componentes de la nube pública y flujo de datos del pipeline original |
 | 🤖 **[Machine Learning](docs/MACHINE_LEARNING.md)** | Modelos, validación y cómo se eliminó la fuga de datos |
 | 💻 **[Entorno local de Airflow](docs/LOCAL_SETUP.md)** | Airflow híbrido contra AWS |
-| 🚀 **[Despliegue en AWS](docs/DESPLIEGUE.md)** | Terraform paso a paso |
+| 🚀 **[Configuraci?n AWS con .env](docs/AWS_ENV.md) ? [Despliegue en AWS](docs/DESPLIEGUE.md)** | Terraform paso a paso |
 | 🧭 **[Plan de despliegue híbrido](docs/PLAN_DESPLIEGUE.md)** | AWS + nube privada en una VM: costos, credenciales, perfiles IAM, prerrequisitos y apagado |
 | 🗺️ **[Diagrama de arquitectura](docs/diagramas/arquitectura.html)** | Diagrama con logos de toda la solución (también en PNG) |
 | ⚙️ **[CI/CD](docs/GITHUB_ACTIONS_CONFIG.md)** | Workflows de GitHub Actions y secretos necesarios |

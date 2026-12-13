@@ -34,3 +34,5 @@ tfplan
 # Servicios de la nube privada
 services/realtime-gateway/node_modules/
 .pytest_cache/
+
+datos_locales/

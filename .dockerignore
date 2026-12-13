@@ -28,3 +28,5 @@ deploy/private-cloud/rabbitmq/
 .claude/
 .pytest_cache/
 .ruff_cache/
+
+datos_locales/

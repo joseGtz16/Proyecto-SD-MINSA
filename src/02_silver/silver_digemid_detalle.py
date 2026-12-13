@@ -33,7 +33,7 @@ import openpyxl
 import pandas as pd
 
 # ── Plomería Batch/Fargate (sin lógica de negocio): args(env) + cliente S3 por IAM Role/env + Quality Gate GE ──
-from silver_common import resolve_args, make_s3_client, run_quality_gate
+from silver_common import resolve_args, make_s3_client, run_quality_gate, completed_digemid_keys
 ARGS = resolve_args()
 BUCKET = ARGS["S3_BUCKET"]
 S3 = make_s3_client(ARGS)
@@ -94,6 +94,7 @@ def select_files():
     paginator = S3.get_paginator("list_objects_v2")
     keys = [o["Key"] for page in paginator.paginate(Bucket=BUCKET, Prefix="bronze/digemid/")
             for o in page.get("Contents", []) if o["Key"].lower().endswith(".xlsx")]
+    keys = completed_digemid_keys(S3, BUCKET, keys)
     if not keys:
         log("ERROR: no hay .xlsx en bronze/digemid/")
         sys.exit(1)

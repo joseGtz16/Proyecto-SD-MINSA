@@ -92,7 +92,21 @@ resource "aws_lambda_layer_version" "mobile_api_deps" {
   compatible_runtimes = ["python3.11"]
 }
 
+variable "mobile_subnet_ids" {
+  type = list(string)
+}
+variable "mobile_sg_id" {
+  type = string
+}
+
 resource "aws_lambda_function" "mobile_api" {
+  dynamic "vpc_config" {
+    for_each = length(var.mobile_subnet_ids) > 0 ? [1] : []
+    content {
+      subnet_ids         = var.mobile_subnet_ids
+      security_group_ids = [var.mobile_sg_id]
+    }
+  }
   function_name    = "minsa-mobile-api"
   role             = var.mobile_api_role_arn
   runtime          = "python3.11"

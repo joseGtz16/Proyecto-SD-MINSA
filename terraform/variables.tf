@@ -1,3 +1,8 @@
+variable "mobile_subnet_ids" {
+  type    = list(string)
+  default = []
+}
+
 variable "aws_region" {
   type    = string
   default = "us-east-1"
@@ -90,8 +95,11 @@ variable "ec2_ami_id" {
   description = "AMI Ubuntu 22.04 LTS de la región."
 }
 variable "ssh_allowed_cidr" {
-  type    = string
-  default = "0.0.0.0/0"
+  type = string
+  validation {
+    condition     = can(cidrnetmask(var.ssh_allowed_cidr)) && !endswith(var.ssh_allowed_cidr, "/0")
+    error_message = "Indica un CIDR IPv4 restringido para SSH."
+  }
 }
 
 # ── ML / App móvil (v4) ──

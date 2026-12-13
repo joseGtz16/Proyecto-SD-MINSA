@@ -5,16 +5,32 @@ x-airflow-common: &airflow-common
     - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
     - AIRFLOW__CORE__LOAD_EXAMPLES=False
     - "AIRFLOW__WEBSERVER__SECRET_KEY=${AIRFLOW_SECRET_KEY:?AIRFLOW_SECRET_KEY is required}"
-    - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
-    - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+    - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+    - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
+    - AWS_SESSION_TOKEN=${AWS_SESSION_TOKEN:-}
     - AWS_DEFAULT_REGION=${AWS_REGION:-us-east-1}
     - S3_BUCKET=${S3_BUCKET}
     - RDS_HOST=${RDS_HOST}
-    - RDS_PORT=${RDS_PORT:-5432}
+    - RDS_PORT=${RDS_PORT:-5439}
     - RDS_DB=${RDS_DB:-minsa_dw}
     - RDS_USER=${RDS_USER}
     - RDS_PASSWORD=${RDS_PASSWORD}
     - SAGEMAKER_ROLE_ARN=${SAGEMAKER_ROLE_ARN}
+    - SES_SENDER=${SES_SENDER:-}
+    - SES_RECIPIENT=${SES_RECIPIENT:-}
+    - ML_ANEMIA_N_ESTIMATORS=${ML_ANEMIA_N_ESTIMATORS:-300}
+    - ML_ANEMIA_MAX_DEPTH=${ML_ANEMIA_MAX_DEPTH:-20}
+    - ML_ANEMIA_MAX_FEATURES=${ML_ANEMIA_MAX_FEATURES:-sqrt}
+    - ML_ANEMIA_MIN_SAMPLES_LEAF=${ML_ANEMIA_MIN_SAMPLES_LEAF:-2}
+    - ML_DIGEMID_N_ESTIMATORS=${ML_DIGEMID_N_ESTIMATORS:-300}
+    - ML_DIGEMID_MAX_DEPTH=${ML_DIGEMID_MAX_DEPTH:-5}
+    - ML_DIGEMID_LEARNING_RATE=${ML_DIGEMID_LEARNING_RATE:-0.05}
+    - ML_DIGEMID_SUBSAMPLE=${ML_DIGEMID_SUBSAMPLE:-0.8}
+    - ML_RCF_N_ESTIMATORS=${ML_RCF_N_ESTIMATORS:-200}
+    - ML_RCF_CONTAMINATION=${ML_RCF_CONTAMINATION:-0.05}
+    - ML_RCF_MAX_SAMPLES=${ML_RCF_MAX_SAMPLES:-256}
+    - DIGEMID_UMBRAL_MESES=${DIGEMID_UMBRAL_MESES:-2}
+    - ANOMALY_SCORE_THRESHOLD=${ANOMALY_SCORE_THRESHOLD:-0.1}
     - PYTHONPATH=/opt/airflow:/opt/airflow/src
     - AIRFLOW__SCHEDULER__PARALLELISM=4
     - AIRFLOW__WEBSERVER__WORKERS=1
@@ -34,7 +50,7 @@ services:
       - POSTGRES_PASSWORD=airflow
       - POSTGRES_DB=airflow
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -46,7 +62,7 @@ services:
     <<: *airflow-common
     command: >
       bash -c "airflow db migrate &&
-               airflow users create --username admin --firstname Admin --lastname MINSA --role Admin --email admin@minsa.gob.pe --password ${AIRFLOW_ADMIN_PASSWORD:-admin123}"
+               airflow users create --username admin --firstname Admin --lastname MINSA --role Admin --email admin@minsa.gob.pe --password ${AIRFLOW_ADMIN_PASSWORD:?AIRFLOW_ADMIN_PASSWORD is required}"
     depends_on:
       postgres: { condition: service_healthy }
     restart: "no"
@@ -55,7 +71,7 @@ services:
     <<: *airflow-common
     command: webserver
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       postgres: { condition: service_healthy }
       airflow-init: { condition: service_completed_successfully }

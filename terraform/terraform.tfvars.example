@@ -14,7 +14,8 @@ redshift_max_capacity  = 8
 # EC2 Airflow
 ec2_key_name     = "minsa-keypair"
 ec2_ami_id       = "ami-XXXXXXXXXXXX"   # Ubuntu 22.04 LTS de tu región
-ssh_allowed_cidr = "0.0.0.0/0"
+ssh_allowed_cidr = "192.0.2.1/32" # sustituir por tu IP publica
+ecr_registry     = "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com"
 
 # Alertas / SES (emails verificados en SES)
 alert_email         = "destinatario@example.com"

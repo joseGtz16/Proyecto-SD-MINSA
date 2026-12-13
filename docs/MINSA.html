@@ -1,0 +1,33 @@
+<!doctype html><html lang="es"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MINSA · Resultados de la demostración</title>
+    <style>
+    *{box-sizing:border-box} body{background:#f5f4ec;color:#123633;margin:0 auto;padding:4vw;
+    max-width:1580px;font:16px/1.45 system-ui} header,footer{border-top:2px solid;padding-top:14px}
+    header{display:flex;justify-content:space-between;gap:12px;letter-spacing:.09em;font-size:12px}
+    h1,strong{font:normal clamp(38px,5vw,78px)/1.04 Georgia,serif;letter-spacing:-.045em}
+    h1{margin:28px 0 16px} main{display:grid;grid-template-columns:1fr 1fr;gap:3vw;margin:32px 0}
+    section{min-width:0;overflow:auto;border-top:5px solid var(--tone)} strong,h2{color:var(--tone)}
+    h2{font-size:19px;margin-bottom:8px} p{max-width:92ch} section p{min-height:48px;font-size:14px}
+    table{border-collapse:collapse;width:100%;font-size:13px;margin-top:20px;font-variant-numeric:tabular-nums}
+    th,td{padding:9px 4px;text-align:right;border-bottom:1px solid #bccbc5}
+    th:first-child,td:first-child{text-align:left}td:last-child{white-space:nowrap}
+    meter{width:4vw;accent-color:var(--tone)} meter::-webkit-meter-optimum-value{background:var(--tone)}
+    footer{font-size:14px} @media(max-width:960px){main{grid-template-columns:1fr}}
+    @media print{body{padding:0}main{grid-template-columns:1fr 1fr}table{font-size:10px}}
+    </style><header><b>MINSA / SISTEMAS DISTRIBUIDOS</b><span>INFORME DE PRUEBA · 13.12.2026 UTC</span></header>
+    <h1>Dos fuentes, dos periodos</h1><p>Airflow procesa cada fuente por separado. Los totales de los archivos
+    Parquet en S3 coinciden con los registros agregados en Redshift.</p>
+    <main><section style="--tone:#036b60"><h2>SIEN-HIS · 2025</h2>
+    <p>Atenciones por departamento y edad. Se cuenta como caso cada atención cuya clasificación difiere de «Normal».
+    Una persona puede tener varias atenciones.</p><strong>210,954</strong>
+    <table><thead><tr><th>Ámbito</th><th>Registros</th><th>Casos</th><th>Proporción</th></tr></thead>
+    <tbody><tr><td>Apurimac · &lt;5 años</td><td>24,209</td><td>2,964</td><td><meter min="0" max="100" value="12.243380560948408"></meter> 12.2%</td></tr><tr><td>Loreto · &lt;5 años</td><td>63,384</td><td>8,020</td><td><meter min="0" max="100" value="12.65303546636375"></meter> 12.7%</td></tr><tr><td>Moquegua · &lt;5 años</td><td>5,498</td><td>710</td><td><meter min="0" max="100" value="12.913786831575118"></meter> 12.9%</td></tr><tr><td>Puno · &lt;5 años</td><td>44,052</td><td>6,918</td><td><meter min="0" max="100" value="15.704167801688913"></meter> 15.7%</td></tr><tr><td>Apurimac · 5–11 años</td><td>15,440</td><td>1,932</td><td><meter min="0" max="100" value="12.512953367875648"></meter> 12.5%</td></tr><tr><td>Loreto · 5–11 años</td><td>24,681</td><td>5,548</td><td><meter min="0" max="100" value="22.4788298691301"></meter> 22.5%</td></tr><tr><td>Moquegua · 5–11 años</td><td>1,676</td><td>180</td><td><meter min="0" max="100" value="10.739856801909308"></meter> 10.7%</td></tr><tr><td>Puno · 5–11 años</td><td>32,014</td><td>3,674</td><td><meter min="0" max="100" value="11.476229149746986"></meter> 11.5%</td></tr></tbody></table></section>
+    <section style="--tone:#99421f"><h2>DIGEMID · 202401 (AAAAMM)</h2>
+    <p>Registros de establecimientos por ámbito sanitario. Se cuenta como caso cada registro con al menos un producto
+    desabastecido.</p><strong>2,969</strong>
+    <table><thead><tr><th>Ámbito</th><th>Registros</th><th>Casos</th><th>Proporción</th></tr></thead>
+    <tbody><tr><td>Amazonas</td><td>485</td><td>483</td><td><meter min="0" max="100" value="99.58762886597938"></meter> 99.6%</td></tr><tr><td>Apurimac I - Abancay</td><td>258</td><td>258</td><td><meter min="0" max="100" value="100.0"></meter> 100.0%</td></tr><tr><td>Apurimac Ii - Andahuaylas</td><td>94</td><td>94</td><td><meter min="0" max="100" value="100.0"></meter> 100.0%</td></tr><tr><td>Cajamarca I</td><td>252</td><td>252</td><td><meter min="0" max="100" value="100.0"></meter> 100.0%</td></tr><tr><td>Cajamarca Ii - Chota</td><td>265</td><td>265</td><td><meter min="0" max="100" value="100.0"></meter> 100.0%</td></tr><tr><td>Cajamarca Iii - Cutervo</td><td>185</td><td>185</td><td><meter min="0" max="100" value="100.0"></meter> 100.0%</td></tr><tr><td>Huancavelica</td><td>414</td><td>414</td><td><meter min="0" max="100" value="100.0"></meter> 100.0%</td></tr><tr><td>Loreto</td><td>471</td><td>469</td><td><meter min="0" max="100" value="99.57537154989384"></meter> 99.6%</td></tr><tr><td>Moquegua</td><td>66</td><td>65</td><td><meter min="0" max="100" value="98.48484848484848"></meter> 98.5%</td></tr><tr><td>Puno</td><td>479</td><td>478</td><td><meter min="0" max="100" value="99.79123173277662"></meter> 99.8%</td></tr></tbody></table></section></main>
+    <footer><b>Alcance de la muestra</b> · Regiones seleccionadas. Los periodos y unidades de análisis difieren.
+    El padrón RENIPRESS no interviene en estos cálculos. Los resultados no estiman prevalencia nacional ni
+    permiten atribuir una relación causal entre ambos indicadores.</footer></html>

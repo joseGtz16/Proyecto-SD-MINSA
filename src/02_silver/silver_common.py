@@ -196,3 +196,10 @@ def _fallback_validation(suite_name, df, expectations, threshold) -> None:
             _log(f"  ! error evaluando {etype}: {exc}")
             results.append(False)
     _enforce(results, threshold, suite_name)
+
+
+def completed_digemid_keys(s3, bucket, keys):
+    """El manifiesto Bronze se actualiza solo al completar todas las regiones del mes."""
+    response = s3.get_object(Bucket=bucket, Key="bronze/_state/digemid.json")
+    months = set(json.loads(response["Body"].read())["ingested_months"])
+    return [key for key in keys if key.rsplit("_", 1)[-1][:-5] in months]

@@ -125,5 +125,7 @@ def key_exists(s3_key: str) -> bool:
     try:
         s3.head_object(Bucket=S3_BUCKET, Key=s3_key)
         return True
-    except ClientError:
-        return False
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] in {"404", "NoSuchKey", "NotFound"}:
+            return False
+        raise

@@ -33,6 +33,10 @@ data "aws_vpc" "default" {
 }
 data "aws_subnets" "default" {
   filter {
+    name   = "default-for-az"
+    values = ["true"]
+  }
+  filter {
     name   = "vpc-id"
     values = [data.aws_vpc.default.id]
   }
@@ -178,3 +182,7 @@ resource "aws_batch_job_definition" "ml" {
   })
 }
 
+
+output "security_group_id" {
+  value = aws_security_group.batch.id
+}

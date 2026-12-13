@@ -66,12 +66,15 @@ jobs:
                          "minsa-anemia-data-pipeline-${s}:rollback" 2>/dev/null || true
             done
 
+            umask 077
             cat > .env << ENVEOF
             AIRFLOW_UID=50000
             AIRFLOW_SECRET_KEY=${{ secrets.AIRFLOW_SECRET_KEY }}
             AIRFLOW_ADMIN_PASSWORD=${{ secrets.AIRFLOW_ADMIN_PASSWORD }}
             AWS_REGION=${{ secrets.AWS_REGION }}
             S3_BUCKET=${{ secrets.S3_BUCKET }}
+            SES_SENDER=${{ secrets.SES_SENDER }}
+            SES_RECIPIENT=${{ secrets.SES_RECIPIENT }}
             RDS_HOST=${{ secrets.RDS_HOST }}
             RDS_PORT=5439
             RDS_DB=${{ secrets.RDS_DB }}

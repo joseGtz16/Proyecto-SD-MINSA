@@ -10,17 +10,21 @@ module "s3" {
 }
 
 module "iam" {
+  enable_mobile_vpc  = var.create_mobile_nat || length(var.mobile_subnet_ids) > 0
   source             = "./modules/iam"
   data_bucket_arn    = module.s3.bucket_arn
   sagemaker_role_arn = module.sagemaker.execution_role_arn
 }
 
 module "lambda" {
-  source      = "./modules/lambda"
-  role_arn    = module.iam.lambda_role_arn
-  data_bucket = module.s3.bucket_id
-  build_dir   = "${path.module}/build"
-  layer_zip   = "layer.zip"
+  mobile_subnet_ids = var.create_mobile_nat ? aws_subnet.mobile[*].id : var.mobile_subnet_ids
+  mobile_sg_id      = module.batch.security_group_id
+  depends_on        = [module.iam]
+  source            = "./modules/lambda"
+  role_arn          = module.iam.lambda_role_arn
+  data_bucket       = module.s3.bucket_id
+  build_dir         = "${path.module}/build"
+  layer_zip         = "layer.zip"
 
   # Mobile_api (API para la app móvil)
   mobile_api_role_arn     = module.iam.mobile_api_role_arn
@@ -49,6 +53,10 @@ module "batch" {
 }
 
 module "redshift" {
+  client_groups = {
+    airflow = module.compute.security_group_id
+    batch   = module.batch.security_group_id
+  }
   source            = "./modules/redshift"
   db_name           = var.redshift_db_name
   username          = var.redshift_admin_username

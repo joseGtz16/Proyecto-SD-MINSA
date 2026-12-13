@@ -335,7 +335,7 @@ def step_terraform(ctx) -> list[Result]:
 
 def step_compose(ctx) -> list[Result]:
     out: list[Result] = []
-    env = {"AIRFLOW_SECRET_KEY": "x"}      # compose.yaml la exige (${VAR:?})
+    env = {"AIRFLOW_SECRET_KEY": "x", "AIRFLOW_ADMIN_PASSWORD": "test"}      # compose.yaml la exige (${VAR:?})
     for f, extra in (("compose.private-cloud.yaml", ["--profile", "auth", "--profile", "bi", "--profile", "airflow"]),
                      ("compose.yaml", [])):
         p = subprocess.run(["docker", "compose", "-f", f, *extra, "config", "--quiet"], cwd=ROOT, capture_output=True,

@@ -2,7 +2,7 @@
 audit/audit_logger.py
 Registra la ejecución del pipeline en S3 como JSON estructurado.
 Cada ejecución genera un archivo:
-  bronze/_audit/{YYYY}/{MM}/{DD}/run_{execution_id}.json
+  bronze/_audit/{YYYY}/{MM}/{DD}/run_{pipeline_name}_{execution_id}.json
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def save_run_report(
     }
 
     date_path = start_time.strftime("%Y/%m/%d")
-    s3_key    = f"{S3_AUDIT_PREFIX}/{date_path}/run_{execution_id}.json"
+    s3_key    = f"{S3_AUDIT_PREFIX}/{date_path}/run_{pipeline_name}_{execution_id}.json"
 
     content = json.dumps(report, indent=2, ensure_ascii=False, default=str).encode("utf-8")
     s3 = _get_client()

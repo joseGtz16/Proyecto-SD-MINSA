@@ -62,7 +62,9 @@ def main():
     if not keys:
         log(f"ERROR: no se encontraron NDJSON en {BRONZE_PREFIX}")
         sys.exit(1)
-    log(f"Archivos RENIPRESS encontrados: {len(keys)}")
+    # Cada corte contiene el padrón completo. No mezclar fechas.
+    keys = [max(keys)]
+    log(f"Corte RENIPRESS seleccionado: {keys[0]}")
 
     # 2) Leer y limpiar
     rows = []

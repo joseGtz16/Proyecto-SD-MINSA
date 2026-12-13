@@ -38,7 +38,8 @@ resource "aws_redshiftserverless_workgroup" "minsa" {
   workgroup_name      = "minsa-workgroup"
   base_capacity       = var.base_capacity
   max_capacity        = var.max_capacity
-  publicly_accessible = true
+  publicly_accessible = false
+  security_group_ids  = [aws_security_group.warehouse.id]
   port                = 5439
 
   config_parameter {
@@ -76,4 +77,22 @@ output "db_name" {
 }
 output "workgroup" {
   value = aws_redshiftserverless_workgroup.minsa.workgroup_name
+}
+
+variable "client_groups" {
+  type = map(string)
+}
+
+resource "aws_security_group" "warehouse" {
+  name_prefix = "minsa-redshift-"
+  description = "Redshift access from Airflow and Batch"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "warehouse" {
+  for_each                     = var.client_groups
+  security_group_id            = aws_security_group.warehouse.id
+  referenced_security_group_id = each.value
+  ip_protocol                  = "tcp"
+  from_port                    = 5439
+  to_port                      = 5439
 }

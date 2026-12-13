@@ -41,7 +41,6 @@ from config import (
     RENIPRESS_RESOURCE,
     RENIPRESS_PAGE_SIZE,
     S3_PREFIX_RENIPRESS,
-    HTTP_TIMEOUT,
 )
 from storage.s3_client import upload_bytes, key_exists
 from utils.logger import StructuredLogger
@@ -58,7 +57,7 @@ def _fetch_page(offset: int, limit: int) -> Dict[str, Any]:
         "limit":        limit,
         "offset":       offset,
     }
-    resp = requests.get(RENIPRESS_API_URL, params=params, timeout=HTTP_TIMEOUT)
+    resp = requests.get(RENIPRESS_API_URL, params=params, timeout=(5, 30))
     resp.raise_for_status()
     data = resp.json()
 
@@ -140,6 +139,13 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     ingestion_ts = datetime.utcnow().isoformat() + "Z"
 
     # ── Lógica incremental por total de registros ──
+    snapshot = state.get("renipress", {})
+    if snapshot.get("source_mode") == "manual":
+        key = snapshot["last_s3_key"]
+        if not key.startswith(S3_PREFIX_RENIPRESS + "/") or not key_exists(key):
+            raise RuntimeError("Corte manual ausente. Repetir la importacion de RENIPRESS.")
+        return {"source": "RENIPRESS", "status": "skipped", "reason": "manual",
+                "snapshot": snapshot["snapshot"], "records": snapshot["total_records"], "key": key}, {}
     remote_total = _get_remote_total()
     saved_total  = state.get("renipress", {}).get("total_records")
     last_s3_key  = state.get("renipress", {}).get("last_s3_key", "")
@@ -147,7 +153,7 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     if saved_total is not None and int(saved_total) == remote_total:
         # El total no cambió, pero verificamos que el archivo siga existiendo
         # físicamente en S3 — puede haber sido borrado manualmente sin tocar el state
-        if last_s3_key and not key_exists(last_s3_key):
+        if not last_s3_key or not key_exists(last_s3_key):
             logger.info(
                 "RENIPRESS: total sin cambios pero archivo borrado de S3 — forzando re-descarga",
                 missing_key=last_s3_key,
@@ -164,6 +170,8 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     # ── Descarga completa ──
     records = _iter_all_pages()
 
+    if len(records) != remote_total:
+        raise RuntimeError(f"RENIPRESS incompleto: {len(records)} de {remote_total}")
     if not records:
         raise RuntimeError("RENIPRESS: API devolvió 0 registros")
 

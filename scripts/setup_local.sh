@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 if [ ! -f .env ]; then
   echo "Creando .env desde .env.example ..."
   cp .env.example .env
+  ADMIN=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
+  sed -i "s/^AIRFLOW_ADMIN_PASSWORD=.*/AIRFLOW_ADMIN_PASSWORD=${ADMIN}/" .env
   # Generar una AIRFLOW_SECRET_KEY aleatoria
   KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
   sed -i "s/^AIRFLOW_SECRET_KEY=.*/AIRFLOW_SECRET_KEY=${KEY}/" .env

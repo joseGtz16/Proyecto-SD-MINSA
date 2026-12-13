@@ -40,6 +40,7 @@ with DAG(
     for source in ["cie10", "renipress", "sien_his", "digemid"]:
         lambdas[source] = LambdaInvokeFunctionOperator(
             task_id=f"ingest_{source}",
+            retries=0 if source == "digemid" else 1,
             function_name=f"minsa-bronze-{source}",
             # invocación síncrona; si la Lambda lanza error, la tarea falla
         )
