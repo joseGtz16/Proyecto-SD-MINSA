@@ -6,6 +6,12 @@ variable "github_repository" {
   description = "owner/repo autorizado a asumir el rol de despliegue"
 }
 
+variable "github_repository_ids" {
+  type        = string
+  default     = "joseGtz16@209063563/Proyecto-SD-MINSA@1476032500"
+  description = "owner@id/repo@id tal como GitHub lo pone en el sujeto del token OIDC"
+}
+
 resource "aws_iam_openid_connect_provider" "github" {
   url             = "https://token.actions.githubusercontent.com"
   client_id_list  = ["sts.amazonaws.com"]
@@ -24,11 +30,15 @@ data "aws_iam_policy_document" "github_assume" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # Solo la rama main y el entorno prod de este repositorio.
+    # Solo la rama main y el entorno prod de este repositorio. GitHub emite el sujeto con los IDs
+    # numericos del propietario y del repo (formato nuevo, inmune a renombrados); se acepta tambien
+    # el formato clasico por nombre.
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
       values = [
+        "repo:${var.github_repository_ids}:ref:refs/heads/main",
+        "repo:${var.github_repository_ids}:environment:prod",
         "repo:${var.github_repository}:ref:refs/heads/main",
         "repo:${var.github_repository}:environment:prod",
       ]
