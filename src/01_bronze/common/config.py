@@ -6,6 +6,7 @@ Lee variables desde .env (o variables de entorno del contenedor Docker/Airflow).
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Literal
@@ -65,8 +66,19 @@ SIEN_HIS_PACKAGE_URL = (
     "?id=52526fd9-2abb-45a7-9f08-d4b27f454c43"
 )
 
-# Años y grupos a descargar (solo Niños 2024 y 2025)
-SIEN_HIS_TARGET_YEARS = {2024, 2025}
+# Años a descargar: desde SIEN_HIS_START_YEAR (2024 por defecto) hasta el año en que se
+# ejecuta. Se calcula en cada ejecución, así que en 2027 incluye 2027 sin tocar el código.
+# SIEN_HIS_YEARS="2024,2025" fija una lista exacta y anula el rango.
+def sien_his_target_years(today=None) -> set:
+    explicit = os.getenv("SIEN_HIS_YEARS", "").strip()
+    if explicit:
+        return {int(y) for y in explicit.split(",") if y.strip()}
+    start = int(os.getenv("SIEN_HIS_START_YEAR", "2024"))
+    end = (today or datetime.now(timezone.utc)).year
+    return set(range(start, max(start, end) + 1))
+
+
+SIEN_HIS_TARGET_YEARS = sien_his_target_years()
 SIEN_HIS_NAME_PATTERN = r"ni[ñn]os"   # regex case-insensitive
 
 # RENIPRESS — API DKAN de SUSALUD (paginada)

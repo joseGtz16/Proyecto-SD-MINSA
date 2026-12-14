@@ -1,7 +1,7 @@
 """
 sources/sien_his_source.py
 Ingesta de los ZIPs SIEN-HIS desde datosabiertos.gob.pe.
-Filtrado exclusivo para poblaciones infantiles (Menores de 5 y 5-11 años) 2024-2025.
+Filtrado exclusivo para poblaciones infantiles (Menores de 5 y 5-11 años), desde 2024 hasta el año actual.
 
 CORRECCIONES v2:
   - Añadido key_exists() antes de upload_bytes() en _upload_csvs_from_extraction():
@@ -22,6 +22,7 @@ import requests
 
 from config import (
     SIEN_HIS_PACKAGE_URL,
+    SIEN_HIS_TARGET_YEARS,
     S3_PREFIX_SIEN_HIS,
     HTTP_TIMEOUT,
     TEMP_DIR,
@@ -102,7 +103,8 @@ def _fetch_resources() -> List[Dict[str, Any]]:
 
 def _filter_resources(resources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
-    Filtra recursos para dejar pasar ÚNICAMENTE menores_5 y ninos_5_11 de 2024 y 2025.
+    Filtra recursos para dejar pasar ÚNICAMENTE menores_5 y ninos_5_11 de los años objetivo
+    (desde 2024 hasta el año actual; ver config.sien_his_target_years).
     Bloquea explícitamente gestantes, adolescentes o cualquier otra categoría ajena.
     """
     filtered = []
@@ -114,8 +116,8 @@ def _filter_resources(resources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
         name_lower = name.lower()
 
-        # Validar años permitidos
-        has_target_year = "2024" in name_lower or "2025" in name_lower
+        # Validar años permitidos (rango dinámico: SIEN_HIS_TARGET_YEARS)
+        has_target_year = any(int(y) in SIEN_HIS_TARGET_YEARS for y in re.findall(r"20\d{2}", name_lower))
 
         # El recurso debe ser de niños y no debe ser de gestantes ni adolescentes
         is_child_target = (
