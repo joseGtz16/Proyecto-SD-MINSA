@@ -136,6 +136,12 @@ resource "aws_iam_role" "airflow_ec2" {
   name               = "minsa-airflow-ec2-role"
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
 }
+
+# Permite desplegar por AWS Systems Manager (sin SSH ni llave privada).
+resource "aws_iam_role_policy_attachment" "airflow_ec2_ssm" {
+  role       = aws_iam_role.airflow_ec2.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
 resource "aws_iam_role_policy" "airflow_ec2" {
   name = "orchestration"
   role = aws_iam_role.airflow_ec2.id
