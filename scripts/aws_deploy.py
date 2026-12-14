@@ -93,6 +93,7 @@ def main():
     env.update({"TF_VAR_" + k: values[v] for k, v in FIELDS.items()})
     env.update(TF_VAR_ecr_registry=registry, TF_VAR_gemini_api_key=values.get("GEMINI_API_KEY", ""))
     subnets = [v.strip() for v in values.get("MOBILE_SUBNET_IDS", "").split(",") if v.strip()]
+    env["TF_VAR_airflow_guest_cidr"] = values.get("AIRFLOW_GUEST_CIDR", "")
     env["TF_VAR_create_mobile_nat"] = values.get("CREATE_MOBILE_NAT", "false")
     env["TF_VAR_mobile_subnet_ids"] = json.dumps(subnets)
     run("init", f"-backend-config=bucket={bucket}", f"-backend-config=region={region}")

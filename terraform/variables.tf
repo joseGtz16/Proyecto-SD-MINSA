@@ -94,6 +94,15 @@ variable "ec2_ami_id" {
   type        = string
   description = "AMI Ubuntu 22.04 LTS de la región."
 }
+variable "airflow_guest_cidr" {
+  type    = string
+  default = ""
+  validation {
+    condition     = var.airflow_guest_cidr == "" || (can(cidrnetmask(var.airflow_guest_cidr)) && endswith(var.airflow_guest_cidr, "/32"))
+    error_message = "Use a single IPv4 address with /32 for guest HTTPS."
+  }
+}
+
 variable "ssh_allowed_cidr" {
   type = string
   validation {

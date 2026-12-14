@@ -7,6 +7,9 @@ variable "key_name" {
 variable "ami_id" {
   type = string
 }
+variable "guest_cidr" {
+  type = string
+}
 variable "ssh_allowed_cidr" {
   type = string
 }
@@ -29,6 +32,16 @@ resource "aws_security_group" "airflow" {
   name        = "minsa-airflow-sg"
   description = "Airflow EC2: HTTPS/HTTP restringidos, 8080 CERRADO, SSH restringido"
 
+  dynamic "ingress" {
+    for_each = var.guest_cidr != "" && var.guest_cidr != var.ssh_allowed_cidr ? [var.guest_cidr] : []
+    content {
+      description = "Airflow guest HTTPS"
+      from_port   = 443
+      to_port     = 443
+      protocol    = "tcp"
+      cidr_blocks = [ingress.value]
+    }
+  }
   ingress {
     description = "HTTPS"
     from_port   = 443

@@ -61,6 +61,7 @@ jobs:
           STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
           TF_VAR_aws_region: ${{ secrets.AWS_REGION }}
           TF_VAR_existing_data_bucket: ${{ secrets.S3_BUCKET }}
+          TF_VAR_airflow_guest_cidr: ${{ secrets.AIRFLOW_GUEST_CIDR }}
           TF_VAR_ssh_allowed_cidr: ${{ secrets.SSH_ALLOWED_CIDR }}
           TF_VAR_ses_sender_email: ${{ secrets.SES_SENDER }}
           TF_VAR_ses_recipient_email: ${{ secrets.SES_RECIPIENT }}
@@ -115,6 +116,7 @@ jobs:
           STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
           TF_VAR_aws_region: ${{ secrets.AWS_REGION }}
           TF_VAR_existing_data_bucket: ${{ secrets.S3_BUCKET }}
+          TF_VAR_airflow_guest_cidr: ${{ secrets.AIRFLOW_GUEST_CIDR }}
           TF_VAR_ssh_allowed_cidr: ${{ secrets.SSH_ALLOWED_CIDR }}
           TF_VAR_ses_sender_email: ${{ secrets.SES_SENDER }}
           TF_VAR_ses_recipient_email: ${{ secrets.SES_RECIPIENT }}

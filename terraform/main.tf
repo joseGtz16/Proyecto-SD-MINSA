@@ -89,6 +89,7 @@ module "compute" {
   key_name         = var.ec2_key_name
   ami_id           = var.ec2_ami_id
   ssh_allowed_cidr = var.ssh_allowed_cidr
+  guest_cidr       = var.airflow_guest_cidr
   instance_profile = module.iam.airflow_instance_profile
 
   docker_ce_version             = var.docker_ce_version
