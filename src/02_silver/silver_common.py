@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -41,6 +42,18 @@ _OPTIONAL_ARGS = [
     "SIEN_DEPARTAMENTOS", "SIEN_DEPARTAMENTOS_DCI",
     "DIGEMID_PERIODOS", "GE_THRESHOLD",
 ]
+
+
+def sien_anios(today=None) -> List[str]:
+    """Años SIEN-HIS a procesar. SIEN_ANIOS="2024,2025" fija la lista exacta; sin ella,
+    va de SIEN_START_YEAR (2024) al año de ejecución, igual que Bronze, así que un año
+    nuevo se incorpora solo. Un año sin datos en Bronze solo registra 0 archivos."""
+    explicit = os.getenv("SIEN_ANIOS", "").strip()
+    if explicit:
+        return [a.strip() for a in explicit.split(",") if a.strip()]
+    start = int(os.getenv("SIEN_START_YEAR", "2024"))
+    end = (today or datetime.now(timezone.utc)).year
+    return [str(a) for a in range(start, max(start, end) + 1)]
 
 
 def resolve_args() -> Dict[str, str]:
@@ -65,7 +78,7 @@ def resolve_args() -> Dict[str, str]:
         "S3_BUCKET": pick("S3_BUCKET"),
         "AWS_REGION": pick("AWS_REGION", "AWS_DEFAULT_REGION", default="us-east-1"),
         "SIEN_GRUPOS": pick("SIEN_GRUPOS", default="menores_5,ninos_5_11"),
-        "SIEN_ANIOS": pick("SIEN_ANIOS", default="2025"),
+        "SIEN_ANIOS": ",".join(sien_anios()),
         "SIEN_DEPARTAMENTOS": pick("SIEN_DEPARTAMENTOS", default="PUNO,LORETO,APURIMAC,MOQUEGUA"),
         "SIEN_DEPARTAMENTOS_DCI": pick("SIEN_DEPARTAMENTOS_DCI", default="HUANCAVELICA,CAJAMARCA,AMAZONAS"),
         "DIGEMID_PERIODOS": pick("DIGEMID_PERIODOS", default=""),

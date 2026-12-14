@@ -27,12 +27,12 @@ import unicodedata
 import pandas as pd
 
 # ── Plomería Batch/Fargate (sin lógica de negocio): args(env) + cliente S3 por IAM Role/env + Quality Gate GE ──
-from silver_common import resolve_args, make_s3_client, run_quality_gate
+from silver_common import resolve_args, make_s3_client, run_quality_gate, sien_anios
 ARGS = resolve_args()
 BUCKET = ARGS["S3_BUCKET"]
 S3 = make_s3_client(ARGS)
 GRUPOS = os.getenv("SIEN_GRUPOS", "menores_5,ninos_5_11").split(",")
-ANIOS = os.getenv("SIEN_ANIOS", "2025").split(",")
+ANIOS = sien_anios()
 SILVER_KEY = "silver/sien_his/atenciones_anemia.parquet"
 
 
