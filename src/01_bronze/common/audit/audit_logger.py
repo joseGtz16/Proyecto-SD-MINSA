@@ -41,7 +41,7 @@ def save_run_report(
         "total_sources":  len(results),
         "successful":     sum(1 for r in results if r.get("status") == "success"),
         "skipped":        sum(1 for r in results if r.get("status") == "skipped"),
-        "failed":         sum(1 for r in results if r.get("status") == "error"),
+        "failed":         sum(1 for r in results if r.get("status") in ("error", "partial")),
         "details":        results,
     }
 

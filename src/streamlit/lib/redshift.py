@@ -11,7 +11,7 @@ para forzar la recarga manual.
 
 Credenciales: mismas variables del .env del proyecto (RDS_HOST, RDS_PORT=5439,
 RDS_DB, RDS_USER, RDS_PASSWORD). El .env de la raíz se carga automáticamente
-sin dependencia extra (parser propio, sin python-dotenv).
+mediante python-dotenv.
 """
 from __future__ import annotations
 
@@ -22,31 +22,10 @@ from pathlib import Path
 import pandas as pd
 import psycopg2
 import streamlit as st
+from dotenv import load_dotenv
 
+load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
 UMBRAL_MESES = float(os.getenv("DIGEMID_UMBRAL_MESES", "2"))
-# 0.1 es el único valor con sentido: anomaly_score = -decision_function() de
-# IsolationForest vive en ~[-0.5, 0.5] y en la práctica no pasa de ~0.13. Con el
-# 3.0 que había aquí, es_anomalia nunca se cumplía y el resaltado quedaba muerto.
-ANOMALY_THRESHOLD = float(os.getenv("ANOMALY_SCORE_THRESHOLD", "0.1"))
-
-
-def _load_env() -> None:
-    """Carga el .env de la raíz del repo en os.environ (sin sobrescribir)."""
-    root = Path(__file__).resolve().parents[3]      # src/streamlit/lib -> raíz
-    env_file = root / ".env"
-    if not env_file.exists():
-        return
-    for line in env_file.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        key, value = key.strip(), value.split("#")[0].strip()
-        if key and value and key not in os.environ:
-            os.environ[key] = value
-
-
-_load_env()
 
 
 def _db_config() -> dict:
@@ -78,26 +57,33 @@ def _coerce_numeric(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+class ErrorConsulta(RuntimeError):
+    """No fue posible obtener datos del almacén."""
+
+
 @st.cache_data(ttl=3600, show_spinner="Consultando Redshift…")
 def query_df(sql: str, params: tuple = ()) -> pd.DataFrame:
     """ÚNICO punto de acceso a Redshift. Cacheado 1 hora de forma obligatoria."""
-    conn = psycopg2.connect(**_db_config())
     try:
-        return _coerce_numeric(pd.read_sql(sql, conn, params=params or None))
-    finally:
-        conn.close()
+        conn = psycopg2.connect(**_db_config())
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params or None)
+                return _coerce_numeric(pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description]))
+        finally:
+            conn.close()
+    except psycopg2.Error as exc:
+        raise ErrorConsulta("No se pudo consultar el almacén. Revisa la conexión y las tablas Gold.") from exc
 
-
-# ── Queries de dominio (todas cacheadas vía query_df) ─────────────────────────
 
 def kpis_anemia_por_region() -> pd.DataFrame:
     """% de atenciones por nivel de severidad y departamento."""
     return query_df("""
-        SELECT g.departamento, d.dx_anemia, COUNT(*) AS casos
+        SELECT g.departamento, d.dx_anemia, d.es_anemia, COUNT(*) AS casos
         FROM hecho_atencion_anemia h
         JOIN dim_geografia g   ON g.id_geografia = h.id_geografia
         JOIN dim_diagnostico d ON d.id_diagnostico = h.id_diagnostico
-        GROUP BY g.departamento, d.dx_anemia
+        GROUP BY g.departamento, d.dx_anemia, d.es_anemia
         ORDER BY g.departamento
     """)
 
@@ -130,7 +116,7 @@ def evolucion_temporal_anemia() -> pd.DataFrame:
 
 
 def pred_anemia_df(periodo: str | None = None) -> pd.DataFrame:
-    """Predicciones de severidad de anemia desde pred_anemia."""
+    """Predicciones de riesgo de anemia desde pred_anemia."""
     sql = """
         SELECT version, codigo_renipress, departamento, establecimiento,
                periodo, prediccion, probabilidad, generado_en
@@ -204,7 +190,7 @@ def obtener_periodos_disponibles() -> list[str]:
             SELECT periodo FROM pred_cobertura
             UNION
             SELECT periodo FROM pred_anomalias
-        ) ORDER BY periodo DESC
+        ) AS periodos WHERE periodo IS NOT NULL ORDER BY periodo DESC
     """)
     return df["periodo"].tolist()
 
@@ -236,26 +222,16 @@ def cobertura_pred_por_departamento(periodo: str | None = None) -> pd.DataFrame:
     return query_df(sql, tuple(params))
 
 
-def anomalias_stock() -> pd.DataFrame:
-    """Anomalías detectadas en stock (compatibilidad con simulador)."""
-    return query_df("""
-        SELECT codigo_renipress, establecimiento, departamento,
-               periodo, anomaly_score
-        FROM pred_anomalias
-        WHERE es_anomalia = TRUE
-        ORDER BY anomaly_score DESC
-        LIMIT 1000
-    """)
+def total_anomalias() -> int:
+    return int(query_df("SELECT COUNT(*) AS total FROM pred_anomalias WHERE es_anomalia = TRUE")
+               .iloc[0]["total"])
 
 
-def stock_medicamentos(departamento: str | None = None,
-                       medicamento: str | None = None,
-                       periodo: str | None = None) -> pd.DataFrame:
+LIMITE_STOCK = 20_000
+
+
+def _stock_filtrado(departamento, medicamento, periodo):
     sql = """
-        SELECT h.departamento, e.nombre AS establecimiento,
-               m.nombre_med, m.categoria_med,
-               t.anio, t.mes, h.stock_total, h.consumo_total,
-               h.meses_cobertura, h.indicador, h.flag_desabastecido
         FROM hecho_stock_medicamento h
         JOIN dim_establecimiento e ON e.id_establecimiento = h.id_establecimiento
         JOIN dim_medicamento m     ON m.id_medicamento = h.id_medicamento
@@ -264,8 +240,8 @@ def stock_medicamentos(departamento: str | None = None,
     """
     params: list = []
     if departamento and departamento != "(todos)":
-        sql += " AND UPPER(h.departamento) LIKE UPPER(%s)"
-        params.append(f"%{departamento}%")
+        sql += " AND UPPER(h.departamento) = UPPER(%s)"
+        params.append(departamento)
     if medicamento and medicamento != "(todos)":
         sql += " AND m.nombre_med = %s"
         params.append(medicamento)
@@ -273,19 +249,40 @@ def stock_medicamentos(departamento: str | None = None,
         anio, mes = int(periodo[:4]), int(periodo[4:6])
         sql += " AND t.anio = %s AND t.mes = %s"
         params.extend([anio, mes])
-    sql += " LIMIT 20000"
-    return query_df(sql, tuple(params))
+    return sql, tuple(params)
 
 
-def disponibilidad_por_categoria() -> pd.DataFrame:
+def stock_medicamentos(departamento=None, medicamento=None, periodo=None):
+    base, params = _stock_filtrado(departamento, medicamento, periodo)
+    sql = """
+        SELECT h.departamento, e.nombre AS establecimiento,
+               m.nombre_med, m.categoria_med, t.anio, t.mes,
+               h.stock_total, h.consumo_total, h.meses_cobertura,
+               h.indicador, h.flag_desabastecido
+    """ + base + """
+        ORDER BY h.meses_cobertura ASC NULLS LAST, t.fecha DESC, h.id_establecimiento, h.id_medicamento
+        LIMIT %s
+    """
+    return query_df(sql, params + (LIMITE_STOCK,))
+
+
+def resumen_stock(departamento, medicamento, periodo):
+    base, params = _stock_filtrado(departamento, medicamento, periodo)
+    return query_df("""
+        SELECT COUNT(*) AS registros, AVG(h.meses_cobertura) AS promedio,
+               AVG(CAST(h.flag_desabastecido AS DECIMAL(10,4))) AS desabastecido,
+               COUNT(CASE WHEN h.meses_cobertura < %s THEN 1 END) AS alertas,
+               COUNT(DISTINCT CASE WHEN h.meses_cobertura < %s THEN h.id_establecimiento END) AS eess
+    """ + base, (UMBRAL_MESES, UMBRAL_MESES) + params).iloc[0]
+
+
+def disponibilidad_por_categoria(departamento=None, medicamento=None, periodo=None):
+    base, params = _stock_filtrado(departamento, medicamento, periodo)
     return query_df("""
         SELECT m.categoria_med, AVG(h.meses_cobertura) AS meses_cobertura_prom,
-               ROUND(100.0 * SUM(h.flag_desabastecido) / COUNT(*), 1) AS pct_desabastecido,
-               COUNT(*) AS registros
-        FROM hecho_stock_medicamento h
-        JOIN dim_medicamento m ON m.id_medicamento = h.id_medicamento
-        GROUP BY m.categoria_med ORDER BY 2
-    """)
+               ROUND(100.0 * SUM(h.flag_desabastecido) / NULLIF(COUNT(h.flag_desabastecido), 0), 1)
+                   AS pct_desabastecido, COUNT(*) AS registros
+    """ + base + " GROUP BY m.categoria_med ORDER BY 2", params)
 
 
 def stock_base_simulador(departamento: str | None = None) -> pd.DataFrame:
@@ -295,12 +292,15 @@ def stock_base_simulador(departamento: str | None = None) -> pd.DataFrame:
                AVG(h.meses_cobertura) AS meses_cobertura
         FROM hecho_stock_medicamento h
         JOIN dim_establecimiento e ON e.id_establecimiento = h.id_establecimiento
-        WHERE h.id_tiempo = (SELECT MAX(id_tiempo) FROM hecho_stock_medicamento)
+        JOIN dim_tiempo t ON t.id_tiempo = h.id_tiempo
+        WHERE t.fecha = (SELECT MAX(t2.fecha) FROM hecho_stock_medicamento h2
+                         JOIN dim_tiempo t2 ON t2.id_tiempo = h2.id_tiempo)
+          AND h.meses_cobertura IS NOT NULL
     """
     params: list = []
     if departamento and departamento != "(todos)":
-        sql += " AND UPPER(h.departamento) LIKE UPPER(%s)"
-        params.append(f"%{departamento}%")
+        sql += " AND UPPER(h.departamento) = UPPER(%s)"
+        params.append(departamento)
     sql += " GROUP BY 1, 2, 3"
     return query_df(sql, tuple(params))
 

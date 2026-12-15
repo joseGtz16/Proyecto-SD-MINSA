@@ -16,7 +16,7 @@
  * riesgo real de build — el repo tiene yarn.lock, y si EAS usaba yarn en vez de
  * npm, dotenv no se instalaba y este archivo reventaba.
  */
-const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY ?? '';
+const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY?.trim() ?? '';
 
 module.exports = ({ config }) => {
   if (!MAPS_KEY) {
@@ -28,12 +28,10 @@ module.exports = ({ config }) => {
 
   return {
     ...config,
-    android: {
-      ...config.android,
-      config: {
-        googleMaps: { apiKey: MAPS_KEY },
-      },
-    },
+    plugins: [
+      ...(config.plugins ?? []),
+      ['react-native-maps', { androidGoogleMapsApiKey: MAPS_KEY }],
+    ],
     extra: {
       ...config.extra,
       // Se expone a la app para poder degradar el mapa elegantemente si falta.

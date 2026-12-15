@@ -63,7 +63,7 @@ MODEL_PREFIX = "models/anemia_risk"
 
 NUMERIC_FEATURES = ["edad_meses", "altitud_msnm", "mes",
                     "tiene_juntos", "tiene_sis", "tiene_qaliwarma",
-                    "tuvo_cred", "recibio_hierro", "recibio_consejeria"]
+                    "tuvo_cred"]
 CAT_FEATURES = ["sexo", "categoria", "distrito"]
 FEATURES = NUMERIC_FEATURES + CAT_FEATURES
 TARGET = "es_anemia"
@@ -78,7 +78,7 @@ def jlog(message, source="ML-ANEMIA-RISK", **kw):
                      ensure_ascii=False, default=str), flush=True)
 
 
-def _build_pipeline() -> Pipeline:
+def _build_pipeline() -> CalibratedClassifierCV:
     # TargetEncoder en vez de las categorías nativas de HistGradientBoosting:
     # `distrito` tiene 263 valores distintos y el soporte nativo topa en 255.
     # TargetEncoder hace cross-fitting interno, así que no filtra el target.
@@ -87,15 +87,16 @@ def _build_pipeline() -> Pipeline:
         ("cat", TargetEncoder(smooth="auto", random_state=42), CAT_FEATURES),
     ])
     clf = HistGradientBoostingClassifier(random_state=42)
-    # Calibrado: sin esto, el "Nivel de Certeza" del dashboard es un score
-    # arbitrario y no una probabilidad.
-    return Pipeline([("preprocessor", pre),
-                     ("model", CalibratedClassifierCV(clf, method="isotonic", cv=3))])
+    # Cada partición aprende su propio TargetEncoder sin ver las etiquetas de calibración.
+    base = Pipeline([("preprocessor", pre), ("model", clf)])
+    return CalibratedClassifierCV(base, method="isotonic", cv=3)
 
 
 def _umbral_para_recall(y_true, y_score, objetivo: float) -> tuple[float, float, float]:
     """Umbral más exigente que aún alcanza `objetivo` de recall.
     Devuelve (umbral, precision, recall)."""
+    if not 0 < objetivo <= 1:
+        raise ValueError("El recall objetivo debe estar en (0, 1].")
     prec, rec, umbrales = precision_recall_curve(y_true, y_score)
     # precision_recall_curve devuelve len(umbrales) = len(prec) - 1
     validos = np.where(rec[:-1] >= objetivo)[0]
@@ -145,7 +146,7 @@ def main(args):
     for col in NUMERIC_FEATURES:
         data[col] = pd.to_numeric(data[col], errors="coerce")
     for col in CAT_FEATURES:
-        data[col] = data[col].astype(str).fillna("DESCONOCIDO")
+        data[col] = data[col].fillna("DESCONOCIDO").astype(str)
 
     X, y = data[FEATURES], data[TARGET].astype(bool)
 
@@ -157,10 +158,10 @@ def main(args):
 
     pipeline = _build_pipeline()
     pipeline.set_params(
-        model__estimator__max_iter=args.max_iter,
-        model__estimator__learning_rate=args.learning_rate,
-        model__estimator__max_leaf_nodes=args.max_leaf_nodes,
-        model__estimator__min_samples_leaf=args.min_samples_leaf,
+        estimator__model__max_iter=args.max_iter,
+        estimator__model__learning_rate=args.learning_rate,
+        estimator__model__max_leaf_nodes=args.max_leaf_nodes,
+        estimator__model__min_samples_leaf=args.min_samples_leaf,
     )
     pipeline.fit(X_tr, y_tr)
 
@@ -190,6 +191,8 @@ def main(args):
          recall_con_umbral_0_5=round(rep_05.get("True", {}).get("recall", 0.0), 4),
          **{k: v for k, v in lift.items() if k.startswith("lift")})
 
+    # El artefacto conserva la decisión de su propia corrida aunque cambie latest_metrics.
+    pipeline.umbral_decision_ = umbral
     local_model = "/tmp/modelo.pkl"
     joblib.dump(pipeline, local_model)
     model_s3_key = f"{MODEL_PREFIX}/modelo.pkl"
@@ -200,7 +203,7 @@ def main(args):
          key=f"s3://{S3_BUCKET}/{model_s3_key}")
 
     metrics = {
-        "modelo": "anemia_risk",
+        "modelo": "anemia_risk", "features": FEATURES,
         "tipo": "riesgo_tamizaje_sin_hemoglobina",
         "filas_train": len(X_tr), "filas_val": len(X_val), "filas_test": len(X_test),
         "roc_auc": roc_auc,

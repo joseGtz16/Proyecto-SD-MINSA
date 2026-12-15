@@ -3,14 +3,17 @@ name: Deploy Infra
 on:
   pull_request:
     branches: [ main ]
-    paths: 
+    paths:
       - 'terraform/**'
-      - 'src/01_bronze/lambdas/**'
-  push:
-    branches: [ main ]
-    paths: 
-      - 'terraform/**'
-      - 'src/01_bronze/lambdas/**'
+      - 'src/01_bronze/**'
+      - 'scripts/infra_plan.sh'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Aplicar el plan en AWS desde main"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,7 +25,7 @@ jobs:
 
   plan:
     needs: ci
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && !inputs.apply)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,9 +47,7 @@ jobs:
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
-
-
+          aws-region: ${{ secrets.AWS_REGION || 'us-east-1' }}
 
       - name: fmt + validate + plan
         env:
@@ -59,26 +60,23 @@ jobs:
           TF_VAR_create_mobile_nat: ${{ vars.CREATE_MOBILE_NAT || 'false' }}
           TF_VAR_mobile_subnet_ids: ${{ secrets.MOBILE_SUBNET_IDS_JSON || '[]' }}
           STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
-          TF_VAR_aws_region: ${{ secrets.AWS_REGION }}
+          TF_VAR_aws_region: ${{ secrets.AWS_REGION || 'us-east-1' }}
           TF_VAR_existing_data_bucket: ${{ secrets.S3_BUCKET }}
           TF_VAR_airflow_guest_cidr: ${{ secrets.AIRFLOW_GUEST_CIDR }}
           TF_VAR_ssh_allowed_cidr: ${{ secrets.SSH_ALLOWED_CIDR }}
           TF_VAR_ses_sender_email: ${{ secrets.SES_SENDER }}
           TF_VAR_ses_recipient_email: ${{ secrets.SES_RECIPIENT }}
           TF_VAR_alert_email:             ${{ secrets.ALERT_EMAIL }}
+          TF_VAR_mobile_alert_jwt:          ${{ vars.MOBILE_ALERT_JWT_JSON || 'null' }}
           TF_VAR_gemini_api_key:            ${{ secrets.GEMINI_API_KEY }}
-          TF_VAR_digemid_umbral_meses:      ${{ secrets.DIGEMID_UMBRAL_MESES }}
-          TF_VAR_anomaly_score_threshold:   ${{ secrets.ANOMALY_SCORE_THRESHOLD }}
+          TF_VAR_digemid_umbral_meses:      ${{ secrets.DIGEMID_UMBRAL_MESES || '2' }}
+          TF_VAR_anomaly_score_threshold:   ${{ secrets.ANOMALY_SCORE_THRESHOLD || '0.1' }}
         run: |
-          cd terraform
-          terraform fmt -check -recursive || true
-          terraform init -backend-config="bucket=$STATE_BUCKET" -backend-config="region=$AWS_REGION"
-          terraform validate
-          terraform plan -no-color
+          bash scripts/infra_plan.sh plan
 
   apply:
     needs: ci
-    if: github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.apply
     runs-on: ubuntu-latest
     environment: prod          # aprobación manual antes del apply
     steps:
@@ -101,7 +99,7 @@ jobs:
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          aws-region: ${{ secrets.AWS_REGION || 'us-east-1' }}
 
       - name: apply
         env:
@@ -114,20 +112,18 @@ jobs:
           TF_VAR_create_mobile_nat: ${{ vars.CREATE_MOBILE_NAT || 'false' }}
           TF_VAR_mobile_subnet_ids: ${{ secrets.MOBILE_SUBNET_IDS_JSON || '[]' }}
           STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
-          TF_VAR_aws_region: ${{ secrets.AWS_REGION }}
+          TF_VAR_aws_region: ${{ secrets.AWS_REGION || 'us-east-1' }}
           TF_VAR_existing_data_bucket: ${{ secrets.S3_BUCKET }}
           TF_VAR_airflow_guest_cidr: ${{ secrets.AIRFLOW_GUEST_CIDR }}
           TF_VAR_ssh_allowed_cidr: ${{ secrets.SSH_ALLOWED_CIDR }}
           TF_VAR_ses_sender_email: ${{ secrets.SES_SENDER }}
           TF_VAR_ses_recipient_email: ${{ secrets.SES_RECIPIENT }}
           TF_VAR_alert_email:             ${{ secrets.ALERT_EMAIL }}
+          TF_VAR_mobile_alert_jwt:          ${{ vars.MOBILE_ALERT_JWT_JSON || 'null' }}
           TF_VAR_gemini_api_key:            ${{ secrets.GEMINI_API_KEY }}
-          TF_VAR_digemid_umbral_meses:      ${{ secrets.DIGEMID_UMBRAL_MESES }}
-          TF_VAR_anomaly_score_threshold:   ${{ secrets.ANOMALY_SCORE_THRESHOLD }}
+          TF_VAR_digemid_umbral_meses:      ${{ secrets.DIGEMID_UMBRAL_MESES || '2' }}
+          TF_VAR_anomaly_score_threshold:   ${{ secrets.ANOMALY_SCORE_THRESHOLD || '0.1' }}
         # Se aplica EXACTAMENTE el plan generado en este mismo job (no un `apply -auto-approve` que replanifica).
         # El plan se muestra en el log y no se sube como artefacto: puede contener valores sensibles.
         run: |
-          cd terraform
-          terraform init -backend-config="bucket=$STATE_BUCKET" -backend-config="region=$AWS_REGION"
-          terraform plan -no-color -out=tfplan
-          terraform apply tfplan
+          bash scripts/infra_plan.sh apply

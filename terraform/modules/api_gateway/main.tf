@@ -46,17 +46,55 @@ locals {
   ]
 }
 
+variable "alert_jwt" {
+  description = "Proveedor OIDC para proteger el envío de alertas desde la app."
+  type        = object({ issuer = string, audience = string, scope = string })
+  default     = null
+}
+
+resource "aws_apigatewayv2_authorizer" "alert" {
+  count            = var.alert_jwt == null ? 0 : 1
+  api_id           = aws_apigatewayv2_api.mobile.id
+  name             = "minsa-alertas"
+  authorizer_type  = "JWT"
+  identity_sources = ["$request.header.Authorization"]
+  jwt_configuration {
+    issuer   = var.alert_jwt.issuer
+    audience = [var.alert_jwt.audience]
+  }
+}
+
 resource "aws_apigatewayv2_route" "routes" {
-  for_each  = toset(local.routes)
-  api_id    = aws_apigatewayv2_api.mobile.id
-  route_key = each.value
-  target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
+  for_each             = toset(local.routes)
+  api_id               = aws_apigatewayv2_api.mobile.id
+  route_key            = each.value
+  authorization_type   = each.key == "POST /simular/alerta" ? (var.alert_jwt != null ? "JWT" : "AWS_IAM") : "NONE"
+  authorizer_id        = each.key == "POST /simular/alerta" ? one(aws_apigatewayv2_authorizer.alert[*].id) : null
+  authorization_scopes = each.key == "POST /simular/alerta" && var.alert_jwt != null ? [var.alert_jwt.scope] : null
+  target               = "integrations/${aws_apigatewayv2_integration.lambda.id}"
 }
 
 resource "aws_apigatewayv2_stage" "prod" {
   api_id      = aws_apigatewayv2_api.mobile.id
   name        = "prod"
   auto_deploy = true
+
+  default_route_settings {
+    throttling_burst_limit = 20
+    throttling_rate_limit  = 10
+  }
+
+  route_settings {
+    route_key              = aws_apigatewayv2_route.routes["GET /simular"].route_key
+    throttling_burst_limit = 4
+    throttling_rate_limit  = 2
+  }
+
+  route_settings {
+    route_key              = aws_apigatewayv2_route.routes["POST /simular/alerta"].route_key
+    throttling_burst_limit = 1
+    throttling_rate_limit  = 0.1
+  }
 }
 
 resource "aws_lambda_permission" "apigw" {

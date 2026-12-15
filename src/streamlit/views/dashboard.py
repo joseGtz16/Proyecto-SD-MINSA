@@ -16,9 +16,9 @@ def render():
         return
 
     total = int(kpis["casos"].sum())
-    severa = int(kpis.loc[kpis["dx_anemia"].str.upper().str.contains("SEVERA"), "casos"].sum())
-    moderada = int(kpis.loc[kpis["dx_anemia"].str.upper().str.contains("MODERADA"), "casos"].sum())
-    con_anemia = int(kpis.loc[~kpis["dx_anemia"].str.upper().str.contains("NORMAL"), "casos"].sum())
+    severa = int(kpis.loc[kpis["dx_anemia"].str.upper().str.contains("SEVERA", na=False), "casos"].sum())
+    moderada = int(kpis.loc[kpis["dx_anemia"].str.upper().str.contains("MODERADA", na=False), "casos"].sum())
+    con_anemia = int(kpis.loc[kpis["es_anemia"].eq(True), "casos"].sum())
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Atenciones totales", f"{total:,}")

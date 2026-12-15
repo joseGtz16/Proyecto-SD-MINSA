@@ -1,8 +1,9 @@
 # App Streamlit local — MINSA Plataforma de Datos
 
-Dashboard local que se conecta a **Redshift Serverless real** usando las
-variables del `.env` del proyecto (`RDS_HOST`, `RDS_PORT=5439`, `RDS_DB`,
-`RDS_USER`, `RDS_PASSWORD`). No se despliega en ningún servidor.
+La app consulta Gold en Redshift o PostgreSQL. En la nube privada se inicia con
+`docker compose -f compose.private-cloud.yaml --profile bi up -d streamlit`.
+Para desarrollo usa Python 3.11 y un entorno propio. Great Expectations 0.18.22
+y Streamlit 1.68 requieren versiones incompatibles de Altair.
 
 ## Instalación y ejecución
 
@@ -32,9 +33,15 @@ Se abre en `http://localhost:8501`.
 | Página | Contenido |
 |---|---|
 | **Dashboard principal** | KPIs de anemia por región (% por severidad), mapa de calor por departamento (plotly), top 10 EESSs con anemia severa, evolución temporal si hay varios períodos. |
-| **Predicciones ML** | Tabla `resultados_ml` filtrable por modelo y región; distribución de predicciones de anemia; meses de cobertura por departamento con semáforo (🔴 < 2 · 🟡 2–4 · 🟢 > 4); anomalías RCF con su `anomaly_score`. |
-| **Simulador de escenarios** | Sliders de reducción de stock (0–100%) e incremento de anemia severa (0–200%) por departamento. Heurística local documentada (`lib/simulador.py`, sin SageMaker). Botón **"Analizar con IA"** → recomendación de Gemini en panel tipo chat. |
-| **Stock de medicamentos** | `hecho_stock_medicamento` con filtros (departamento, medicamento, período), cobertura promedio por categoría, alertas bajo el umbral. |
+| **Predicciones ML** | Riesgo de anemia por atención, riesgo de desabastecimiento para el mes pronosticado y anomalías de Isolation Forest. Lee `pred_anemia`, `pred_cobertura` y `pred_anomalias`. Incluye CSV y PDF. |
+| **Simulador de escenarios** | Aplica una heurística al último mes de stock y al histórico de atenciones severas. Cambiar los parámetros requiere activar de nuevo la simulación. |
+| **Stock de medicamentos** | Los indicadores, categorías y totales de alertas usan todos los registros filtrados. El detalle muestra hasta 20 000 filas empezando por las coberturas más bajas. |
+| **Pipeline distribuido** | Consulta la API REST, permite iniciar corridas y muestra el panel WebSocket. |
+
+El filtro global de período aplica a las tres predicciones y al informe. El filtro
+departamental de anemia solo afecta a su pestaña. Los niveles de riesgo usan
+percentiles de la corrida y pueden incluir empates. El umbral de tamizaje se estima
+por separado. Consulta [la guía de ML](../../docs/MACHINE_LEARNING.md).
 
 ## Obtener la API key de Gemini (gratis)
 
@@ -47,10 +54,8 @@ Se abre en `http://localhost:8501`.
    GEMINI_API_KEY=tu_key_aqui
    ```
 
-Se usa el modelo **`gemini-1.5-flash`** (el más económico). Su tier gratuito
-es generoso — **15 requests/minuto y 1 millón de tokens/día** — más que
-suficiente para uso universitario local. Además, la app **solo** llama a
-Gemini cuando pulsas "Analizar con IA" en el simulador, nunca automáticamente.
+La aplicación llama a `gemini-2.5-flash` al solicitar el análisis del simulador o
+el informe narrado. Ambos envían resúmenes a Gemini. El PDF básico funciona sin clave.
 
 ## Variables de entorno usadas
 
@@ -59,7 +64,9 @@ Gemini cuando pulsas "Analizar con IA" en el simulador, nunca automáticamente.
 | `RDS_HOST` / `RDS_PORT` / `RDS_DB` / `RDS_USER` / `RDS_PASSWORD` | `5439`, `minsa_dw`, `minsa_admin` | Conexión Redshift Serverless |
 | `GEMINI_API_KEY` | — | Recomendaciones IA del simulador |
 | `DIGEMID_UMBRAL_MESES` | `2` | Umbral del semáforo/alertas |
-| `ANOMALY_SCORE_THRESHOLD` | `3.0` | Umbral de anomalías RCF |
+| `RDS_SSLMODE` | `require` | Usar `disable` en PostgreSQL local sin TLS |
+| `MINSA_API_URL` | `http://localhost` | API accesible desde Streamlit |
+| `MINSA_WS_DEMO_URL` | `<MINSA_API_URL>/ws-demo/` | Panel accesible desde el navegador |
 
 > Nota: la primera consulta tras un rato inactivo puede tardar unos segundos
 > mientras Redshift Serverless se reanuda — es el comportamiento esperado.

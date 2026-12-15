@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 import os
 import urllib.request
 from datetime import datetime
@@ -31,7 +32,7 @@ REGION = os.getenv("APP_REGION", os.getenv("AWS_DEFAULT_REGION", "us-east-1"))
 SECRET_ID = os.getenv("SECRET_ARN", "minsa/dw-credentials")
 UMBRAL_MESES = float(os.getenv("DIGEMID_UMBRAL_MESES", "2"))
 ANOMALY_THRESHOLD = float(os.getenv("ANOMALY_SCORE_THRESHOLD", "0.1"))
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
 _SECRET_CACHE: dict | None = None
 _CONN = None
@@ -68,18 +69,28 @@ def _conn():
         _CONN = psycopg2.connect(
             host=s["REDSHIFT_HOST"], port=int(s.get("REDSHIFT_PORT", 5439)),
             dbname=s["REDSHIFT_DB"], user=s["REDSHIFT_USER"],
-            password=s["REDSHIFT_PASSWORD"], connect_timeout=25)
+            password=s["REDSHIFT_PASSWORD"], connect_timeout=18)
         _CONN.autocommit = True
     return _CONN
 
 
+class DatabaseUnavailable(RuntimeError):
+    """Conexión interrumpida o almacén reanudándose."""
+
+
 def _query(sql: str, params=None) -> list[dict]:
-    cur = _conn().cursor()
-    cur.execute(sql, params or ())
-    cols = [d[0] for d in cur.description]
-    rows = [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
-    cur.close()
-    return rows
+    global _CONN
+    import psycopg2
+    try:
+        with _conn().cursor() as cur:
+            cur.execute(sql, params or ())
+            cols = [d[0] for d in cur.description]
+            return [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
+    except (psycopg2.OperationalError, psycopg2.InterfaceError) as exc:
+        if _CONN is not None:
+            _CONN.close()
+            _CONN = None
+        raise DatabaseUnavailable from exc
 
 
 MAX_DEPARTAMENTO = 80
@@ -127,7 +138,7 @@ def _gemini_key() -> str:
     return os.getenv("GEMINI_API_KEY") or _secret().get("GEMINI_API_KEY", "")
 
 
-def gemini_recomendar(escenario: dict, criticos: list[dict]) -> str:
+def gemini_recomendar(escenario: dict, criticos: list[dict], timeout: float = 12) -> str:
     key = _gemini_key()
     if not key:
         return ("(Gemini no configurado: define GEMINI_API_KEY en el secret o en "
@@ -155,20 +166,20 @@ Responde en español, como analista del MINSA, con:
 Sé detallado y exhaustivo con los números del escenario."""
 
     url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
-           f"{GEMINI_MODEL}:generateContent?key={key}")
+           f"{GEMINI_MODEL}:generateContent")
     payload = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.4, "maxOutputTokens": 8192},
     }).encode("utf-8")
     req = urllib.request.Request(url, data=payload,
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", "x-goog-api-key": key})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310 -- URL https de host fijo (googleapis), sin entrada del usuario
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 -- URL https de host fijo (googleapis), sin entrada del usuario
             doc = json.loads(r.read().decode("utf-8"))
         return doc["candidates"][0]["content"]["parts"][0]["text"].strip()
     except Exception as exc:  # noqa: BLE001
-        jlog("Error llamando a Gemini", error=str(exc))
-        return f"(No se pudo obtener la recomendación de Gemini: {exc})"
+        jlog("Error llamando a Gemini", error=type(exc).__name__)
+        return "Recomendación de Gemini no disponible. Se conservan los resultados del escenario."
 
 
 # ── Lógica de negocio ──────────────────────────────────────────────────────────
@@ -301,13 +312,15 @@ def get_alertas() -> dict:
     for e in eess.values():
         riesgos = [m["riesgo"] for m in e["medicamentos"] if m["riesgo"] is not None]
         e["riesgo_max"] = round(max(riesgos), 4) if riesgos else None
-        e["meses_cobertura_min"] = round(
-            min(float(m["meses_cobertura_actual"]) for m in e["medicamentos"]), 2)
+        coberturas = [float(m["meses_cobertura_actual"]) for m in e["medicamentos"]
+                      if m["meses_cobertura_actual"] is not None]
+        e["meses_cobertura_min"] = round(min(coberturas), 2) if coberturas else None
         e["n_medicamentos"] = len(e["medicamentos"])
         e["nivel"] = "rojo"      # todos estos están en alerta por definición
         salida.append(e)
     # Mayor riesgo primero (o menor cobertura, en modo degradado).
-    salida.sort(key=lambda x: (-(x["riesgo_max"] or 0), x["meses_cobertura_min"]))
+    salida.sort(key=lambda x: (-(x["riesgo_max"] or 0), x["meses_cobertura_min"] is None,
+                               x["meses_cobertura_min"]))
 
     return {
         "umbral_meses": UMBRAL_MESES,
@@ -336,7 +349,7 @@ def get_periodos() -> dict:
             SELECT periodo FROM pred_cobertura
             UNION
             SELECT periodo FROM pred_anomalias
-        ) ORDER BY periodo DESC
+        ) AS periodos WHERE periodo IS NOT NULL ORDER BY periodo DESC
     """)
     return {"periodos": [r["periodo"] for r in rows]}
 
@@ -352,7 +365,7 @@ def get_predicciones(modelo: str, region: str | None, periodo: str | None) -> di
                    p.prediccion, p.probabilidad AS score, p.version,
                    e.latitud, e.longitud
             FROM pred_anemia p
-            LEFT JOIN dim_establecimiento e ON e.codigo_renipress = p.codigo_renipress
+            LEFT JOIN dim_establecimiento e ON e.codigo_renipress = NULLIF(LTRIM(TRIM(p.codigo_renipress), '0'), '')
             WHERE 1=1
         """
         order_by = "p.probabilidad DESC NULLS LAST"
@@ -369,7 +382,7 @@ def get_predicciones(modelo: str, region: str | None, periodo: str | None) -> di
                    {col_riesgo}, {col_med}, p.version,
                    e.latitud, e.longitud
             FROM pred_cobertura p
-            LEFT JOIN dim_establecimiento e ON e.codigo_renipress = p.codigo_renipress
+            LEFT JOIN dim_establecimiento e ON e.codigo_renipress = NULLIF(LTRIM(TRIM(p.codigo_renipress), '0'), '')
             WHERE 1=1
         """
         order_by = ("p.riesgo_pred DESC NULLS LAST" if hay_riesgo
@@ -381,7 +394,7 @@ def get_predicciones(modelo: str, region: str | None, periodo: str | None) -> di
                    p.anomaly_score AS score, p.version, p.codigo_med,
                    e.latitud, e.longitud
             FROM pred_anomalias p
-            LEFT JOIN dim_establecimiento e ON e.codigo_renipress = p.codigo_renipress
+            LEFT JOIN dim_establecimiento e ON e.codigo_renipress = NULLIF(LTRIM(TRIM(p.codigo_renipress), '0'), '')
             WHERE p.es_anomalia = TRUE
         """
         order_by = "p.anomaly_score DESC NULLS LAST"
@@ -400,7 +413,7 @@ def get_predicciones(modelo: str, region: str | None, periodo: str | None) -> di
             "predicciones": rows}
 
 
-def simular(departamento: str, reduccion_stock: float, incremento_anemia: float) -> dict:
+def simular(departamento: str, reduccion_stock: float, incremento_anemia: float, *, deadline=None) -> dict:
     """
     Simulación de escenario SIN modificar datos reales.
     Heurística documentada (misma que Streamlit, sin llamar a SageMaker):
@@ -408,13 +421,18 @@ def simular(departamento: str, reduccion_stock: float, incremento_anemia: float)
     Un EESS entra en zona crítica si meses_cobertura_sim < DIGEMID_UMBRAL_MESES.
     incremento_anemia escala la magnitud del riesgo reportado a Gemini.
     """
+    if deadline is None:
+        deadline = time.monotonic() + 25
     reduccion = max(0.0, min(100.0, reduccion_stock)) / 100.0
     base = _query("""
         SELECT h.departamento, e.nombre AS establecimiento, e.codigo_renipress,
                AVG(h.meses_cobertura) AS meses_cobertura
         FROM hecho_stock_medicamento h
         JOIN dim_establecimiento e ON e.id_establecimiento = h.id_establecimiento
-        WHERE h.id_tiempo = (SELECT MAX(id_tiempo) FROM hecho_stock_medicamento)
+        JOIN dim_tiempo t ON t.id_tiempo = h.id_tiempo
+        WHERE t.fecha = (SELECT MAX(t2.fecha) FROM hecho_stock_medicamento h2
+                         JOIN dim_tiempo t2 ON t2.id_tiempo = h2.id_tiempo)
+          AND h.meses_cobertura IS NOT NULL
           AND UPPER(h.departamento) LIKE UPPER(%s)
         GROUP BY h.departamento, e.nombre, e.codigo_renipress
     """, (_like(departamento),))
@@ -438,7 +456,13 @@ def simular(departamento: str, reduccion_stock: float, incremento_anemia: float)
     escenario = {"departamento": departamento,
                  "reduccion_stock": round(reduccion * 100, 1),
                  "incremento_anemia": round(incremento_anemia, 1)}
-    recomendacion = gemini_recomendar(escenario, criticos)
+    disponible = deadline - time.monotonic()
+    if not base:
+        recomendacion = "Sin datos de cobertura para el departamento en el último mes disponible."
+    elif disponible < 3:
+        recomendacion = "Se completó la simulación sin IA por el tiempo de respuesta del almacén."
+    else:
+        recomendacion = gemini_recomendar(escenario, criticos, timeout=min(12, disponible))
     return {"escenario": escenario, "umbral_meses": UMBRAL_MESES,
             "eess_evaluados": len(base), "eess_criticos": len(criticos),
             "criticos": criticos[:50], "recomendacion_gemini": recomendacion}
@@ -588,6 +612,12 @@ def lambda_handler(event, context):
                     return _resp(400, {"error": "el cuerpo debe ser JSON valido"})
                 if not isinstance(body, dict):
                     return _resp(400, {"error": "el cuerpo debe ser un objeto JSON"})
+                # Solo se confía en la identidad validada por API Gateway.
+                auth = (event.get("requestContext") or {}).get("authorizer") or {}
+                claims = (auth.get("jwt") or {}).get("claims") or {}
+                iam = auth.get("iam") or {}
+                if not claims.get("sub") and not iam.get("userArn"):
+                    return _resp(401, {"error": "Se requiere autenticación para enviar alertas"})
                 params = {**body, **qs}
             else:
                 params = qs
@@ -601,7 +631,14 @@ def lambda_handler(event, context):
                 incremento = _numero(params.get("incremento_anemia", 0), "incremento_anemia")
             except ValueError as exc:                   # mensaje propio y seguro: antes un float("abc") era un 500
                 return _resp(400, {"error": str(exc)})
-            resultado = simular(departamento, reduccion, incremento)
+            if not 0 <= reduccion <= 100 or not 0 <= incremento <= 200:
+                return _resp(400, {"error": "Reducción fuera de 0–100 o incremento fuera de 0–200"})
+            if context is None:
+                resultado = simular(departamento, reduccion, incremento)
+            else:
+                reserva = 7 if route == "POST /simular/alerta" else 3
+                plazo = min(29, context.get_remaining_time_in_millis() / 1000) - reserva
+                resultado = simular(departamento, reduccion, incremento, deadline=time.monotonic() + plazo)
 
             if route == "POST /simular/alerta":
                 if resultado["eess_criticos"] > 0:
@@ -612,6 +649,8 @@ def lambda_handler(event, context):
             return _resp(200, resultado)
 
         return _resp(404, {"error": f"ruta no soportada: {route}"})
+    except DatabaseUnavailable:
+        return _resp(503, {"error": "Almacén temporalmente no disponible"})
     except Exception as exc:  # noqa: BLE001
         jlog("Error no controlado", error=str(exc), route=route)        # el detalle va al LOG...
         return _resp(500, {"error": "error interno"})                    # ...y nunca al cliente (host, esquema, SQL)

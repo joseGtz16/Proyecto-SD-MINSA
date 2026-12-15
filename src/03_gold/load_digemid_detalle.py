@@ -33,7 +33,7 @@ S3 = boto3.client(
 STOCK_KEY = "silver/digemid/stock_medicamentos.parquet"
 RENI_KEY = "silver/renipress/establecimientos.parquet"
 
-from gold_common import get_db_config
+from gold_common import actualizar_coordenadas, cargar_en_transaccion, get_db_config
 DB = get_db_config()
 
 MESES = {1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril", 5: "Mayo", 6: "Junio",
@@ -119,6 +119,7 @@ def stage_dimensions(cur, data):
         LEFT JOIN dim_establecimiento d ON t.codigo_renipress = d.codigo_renipress
         WHERE d.codigo_renipress IS NULL;
     """)
+    actualizar_coordenadas(cur)
     cur.execute("DROP TABLE tmp_est;")
 
     # 3) dim_tiempo (mes -> primer día)
@@ -154,7 +155,7 @@ def stage_facts(cur, data):
     map_t = {r[0]: r[1] for r in cur.fetchall()}
 
     # 5) Hechos
-    cur.execute("TRUNCATE TABLE hecho_stock_medicamento;")
+    cur.execute("DELETE FROM hecho_stock_medicamento;")
     fact, descartados = [], 0
     for r in med.itertuples():
         id_e = map_e.get(r.cod_norm)
@@ -176,6 +177,8 @@ def stage_facts(cur, data):
         " consumo_total,cpa,meses_cobertura,precio_unitario,indicador,flag_desabastecido)"
         " VALUES %s", fact, page_size=10000)
     log(f"Hechos insertados: {len(fact):,} (descartados {descartados})")
+    if not len(fact):
+        raise ValueError("Carga sin hechos. Se revierte la reposición para conservar la versión anterior.")
     return len(fact)
 
 
@@ -192,17 +195,7 @@ def summarize(cur):
 def main():
     data = extract()
     conn = psycopg2.connect(**DB)
-    conn.autocommit = False
-    cur = conn.cursor()
-    log(f"Conectado a {DB['dbname']}@{DB['host']}")
-
-    stage_dimensions(cur, data)
-    conn.commit()
-    stage_facts(cur, data)
-    conn.commit()
-    summarize(cur)
-    cur.close()
-    conn.close()
+    cargar_en_transaccion(conn, data, stage_dimensions, stage_facts, summarize)
     log("Capa Gold (stock de medicamentos) cargada con éxito.")
 
 if __name__ == "__main__":

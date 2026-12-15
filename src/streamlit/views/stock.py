@@ -1,6 +1,7 @@
 """Página 4 — Stock de medicamentos: hecho_stock_medicamento con filtros."""
 from __future__ import annotations
 
+import pandas as pd
 import plotly.express as px
 import streamlit as st
 
@@ -26,15 +27,19 @@ def render():
         st.warning("Sin registros para esos filtros.")
         return
 
+    resumen = rs.resumen_stock(depto, med, periodo)
+    total = int(resumen["registros"])
+    prom = resumen["promedio"]
+    tasa = resumen["desabastecido"]
     k1, k2, k3 = st.columns(3)
-    k1.metric("Registros", f"{len(df):,}")
-    prom_meses = df['meses_cobertura'].astype(float).mean()
-    k2.metric("Cobertura promedio",
-              f"{prom_meses:.1f} meses ({int(prom_meses * 30)} días)")
-    k3.metric("% desabastecido",
-              f"{100 * df['flag_desabastecido'].astype(float).mean():.1f}%")
+    k1.metric("Registros", f"{total:,}")
+    k2.metric("Cobertura promedio", "Sin datos" if pd.isna(prom) else
+              f"{prom:.1f} meses ({round(prom * 30)} días)")
+    k3.metric("% desabastecido", "Sin datos" if pd.isna(tasa) else f"{tasa:.2%}")
+    if total > len(df):
+        st.caption(f"Detalle de las {len(df):,} coberturas más bajas de {total:,} registros. "
+                   "Los indicadores y el gráfico incluyen todos los registros filtrados.")
 
-    # Formatear el DataFrame principal
     df_show = df.copy()
     df_show["días_cobertura"] = (df_show["meses_cobertura"].astype(float) * 30).round(0)
     df_show = df_show.rename(columns={"meses_cobertura": "meses_cobertura (actual)", "días_cobertura": "días_cobertura (actual)"})
@@ -51,9 +56,10 @@ def render():
 
     # ── Disponibilidad promedio por categoría ──
     st.subheader("Cobertura promedio por categoría de medicamento")
-    cat = rs.disponibilidad_por_categoria()
-    if not cat.empty:
+    cat = rs.disponibilidad_por_categoria(depto, med, periodo)
+    if cat["meses_cobertura_prom"].notna().any():
         cat = cat.copy()
+        cat["pct_desabastecido"] = cat["pct_desabastecido"].astype(float)
         cat["meses_cobertura_prom"] = cat["meses_cobertura_prom"].astype(float)
         fig = px.bar(cat, x="categoria_med", y="meses_cobertura_prom",
                      color="pct_desabastecido", color_continuous_scale="Reds",
@@ -68,7 +74,9 @@ def render():
     # ── Alertas bajo el umbral ──
     st.subheader(f"⚠️ Alertas: cobertura < {rs.UMBRAL_MESES:g} meses")
     alertas = df[df["meses_cobertura"].astype(float) < rs.UMBRAL_MESES]
-    if alertas.empty:
+    if pd.isna(prom):
+        st.info("Sin cobertura registrada para evaluar alertas.")
+    elif alertas.empty:
         st.success("Sin medicamentos bajo el umbral con los filtros actuales. ✓")
     else:
         alertas_show = alertas[["departamento", "establecimiento", "nombre_med",
@@ -78,5 +86,5 @@ def render():
         st.dataframe(
             alertas_show.sort_values("meses_cobertura"),
             width="stretch", hide_index=True, height=280)
-        st.caption(f"{len(alertas):,} registros en alerta "
-                   f"({alertas['establecimiento'].nunique()} EESSs).")
+        st.caption(f"Se muestran {len(alertas):,} de {int(resumen['alertas']):,} registros en alerta "
+                   f"({int(resumen['eess'])} EESSs).")

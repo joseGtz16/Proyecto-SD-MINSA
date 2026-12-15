@@ -38,23 +38,39 @@ GOOGLE_MAPS_API_KEY=AIza...        # la que acabas de crear
 
 ### Paso 2 — Compilar en la nube (EAS Build)
 
+En expo.dev, abre el proyecto `malcofdfisi-team/minsa-alertas` y añade
+`GOOGLE_MAPS_API_KEY` en **Environment variables** para `preview` (APK) o
+`production` (AAB). La configuración dinámica usa el plugin de react-native-maps.
+Restringe la clave al SDK de Maps para Android, paquete `pe.gob.minsa.alertas`
+y SHA-1 de la firma correspondiente. Expo Go usa su propia configuración.
+El proyecto ya tiene un `extra.eas.projectId`. Verifica el acceso con tu cuenta.
+
 ```bash
 cd mobile
-yarn install
-yarn global add eas-cli
-eas login
-
-# La key de Maps NO va en eas.json (ese archivo sí se commitea).
-# Va como secreto del proyecto:
-eas secret:create --scope project --name GOOGLE_MAPS_API_KEY --value "AIza..."
-
-yarn build:apk        # = eas build -p android --profile preview
+npm ci
+npm run typecheck
+npx eas-cli login
+npx eas-cli project:info
+npx eas-cli build -p android --profile preview
 ```
 
-Tarda ~15 minutos. Al terminar imprime una URL tipo
-`https://expo.dev/artifacts/eas/xxxx.apk`.
+**Gemini** se configura en el servidor. Para la API de AWS, guarda `GEMINI_API_KEY`
+como secreto de Actions del repositorio y usa el flujo manual Deploy Infra desde
+main después de revisar el plan. Terraform gestiona el secreto
+`minsa/dw-credentials` y la variable de la Lambda `minsa-mobile-api`.
+Para Streamlit y Docker local usa `GEMINI_API_KEY` en el `.env` de la raíz.
+No incluyas esa clave en Expo ni en `EXPO_PUBLIC_*`.
 
-No necesitas Android Studio, ni JDK, ni cable USB.
+Las cuatro lecturas GET son públicas. Para enviar correo desde la app configura
+la variable de Actions `MOBILE_ALERT_JWT_JSON` con `issuer`, `audience` y `scope`
+del proveedor de identidad. Consulta [la guía de despliegue](../docs/GITHUB_ACTIONS_CONFIG.md).
+Se introduce el token de acceso en la pantalla del simulador, únicamente con
+HTTPS. Se borra tras el intento. Sin proveedor, la ruta de correo requiere
+firma AWS IAM y el cliente móvil no puede enviar correo. No hay credenciales
+AWS en la app. El despliegue de la nube privada usa su propio flujo WebSocket.
+
+El envío de correo nunca se reintenta automáticamente. Las lecturas reintentan
+una sola vez ante un timeout o HTTP 502, 503 o 504.
 
 ### Paso 3 — Instalar en el celular
 

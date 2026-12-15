@@ -65,7 +65,8 @@ def _read_csv(prefix, subpath):
             log(f"No existe {key}: el modelo no produjo predicciones", level="WARNING")
             return pd.DataFrame()
         raise
-    return pd.read_csv(io.BytesIO(body))
+    return pd.read_csv(io.BytesIO(body), float_precision="round_trip",
+                       dtype={"codigo_renipress": str, "codigo_med": str, "periodo": str})
 
 
 def _f(v):

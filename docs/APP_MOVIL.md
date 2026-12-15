@@ -107,7 +107,7 @@ Base URL en `mobile/.env` → `EXPO_PUBLIC_API_URL`. Cliente en `lib/api.ts`.
 | `getPeriodos()` | GET | `/periodos` | Lista de periodos disponibles (llena el filtro) |
 | `getPredicciones(modelo, region, periodo)` | GET | `/predicciones/{modelo}` | Predicciones filtradas (`anemia`\|`digemid`\|`anomalias`) |
 | `simular(...)` | GET | `/simular` | Escenario simulado + recomendación Gemini |
-| `simularConAlerta(...)` | POST | `/simular/alerta` | Igual + envío de email SES |
+| `simularConAlerta(...)` | POST | `/simular/alerta` | Requiere autorización para enviar por SES |
 
 ### Forma de `GET /alertas`
 
@@ -177,23 +177,20 @@ falta, muestra un aviso claro en vez de un mapa roto.
 
 ## 7. Compilar el APK
 
-Resumen (guía completa en [`mobile/README.md`](../mobile/README.md)):
+El proyecto EAS ya está vinculado. Consulta [la guía de compilación](../mobile/README.md)
+para elegir el perfil y configurar Maps. El APK de prueba usa el paquete
+`pe.gob.minsa.alertas`. Registra la huella SHA-1 del certificado que firmó ese APK.
+La firma de un build local puede diferir de la de EAS o de Google Play.
 
-```bash
-cd mobile
-yarn install && yarn global add eas-cli
-eas login && eas init
-eas secret:create --scope project --name GOOGLE_MAPS_API_KEY --value "AIza..."
-yarn build:apk        # eas build -p android --profile preview  (~15 min)
-```
+En `mobile/.env` se configuran `EXPO_PUBLIC_API_URL` y `GOOGLE_MAPS_API_KEY`.
+Para usar Gemini desde el teléfono configura `GEMINI_API_KEY` en el backend que
+atiende esa URL. El archivo de la raíz sirve para el entorno local. No se
+incluye la clave de Gemini en la app.
 
-EAS devuelve un link; se abre **desde el celular**, se descarga el `.apk` y se
-instala. Queda como app nativa, sin depender de Expo Go ni de la laptop.
-
-**Requisitos:** cuenta gratuita en [expo.dev](https://expo.dev) y una **API key de
-Google Maps** (Google Cloud → *Maps SDK for Android*).
-
----
+La primera lectura puede tardar mientras Redshift se reactiva. El cliente espera
+hasta 35 segundos por intento y admite un reintento ante timeout, 502, 503 o 504.
+El POST de correo requiere identidad verificada en API Gateway y no se repite.
+Consulta [el procedimiento de autenticación](GITHUB_ACTIONS_CONFIG.md).
 
 ## 8. Branding
 

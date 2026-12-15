@@ -212,6 +212,8 @@ class AlertaSimulada(BaseModel):
 @app.post("/api/v1/simular/alerta", tags=["simulación (RPC)"])
 def simular_alerta(body: AlertaSimulada, user: dict = REQUIERE_ANALISTA):
     """Simulación + notificación. Nube privada: evento -> WebSocket. Nube pública: email SES."""
+    if DEPLOY_TARGET == "aws" and not auth.enabled():
+        raise HTTPException(status_code=403, detail="Activa OIDC para enviar correos")
     result = _simular(body.model_dump())
     if result["eess_criticos"] == 0:
         result["alerta"] = {"enviada": False, "motivo": "sin EESS críticos en el escenario"}

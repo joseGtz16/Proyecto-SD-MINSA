@@ -85,7 +85,7 @@ def main() -> dict:
         raise ValueError("Ninguna serie tiene datos recientes: no hay nada que pronosticar.")
 
     riesgo = pipeline.predict_proba(ultimos[FEATURES])[:, 1]
-    umbral = _umbral_riesgo()
+    umbral = pipeline.umbral_decision_ if hasattr(pipeline, "umbral_decision_") else _umbral_riesgo()
     cobertura_actual = ultimos["meses_cobertura"].astype(float).clip(0)
 
     resultados = pd.DataFrame({
@@ -102,7 +102,7 @@ def main() -> dict:
         "meses_cobertura_pred": cobertura_actual.round(2),
         "dias_cobertura_pred": (cobertura_actual * 30).round(0),
         # El pronóstico real: probabilidad de desabastecimiento el mes que viene.
-        "riesgo_pred": np.round(riesgo, 4),
+        "riesgo_pred": riesgo,
         "indicador_pred": np.where(riesgo >= umbral, "critico", "ok"),
     })
 

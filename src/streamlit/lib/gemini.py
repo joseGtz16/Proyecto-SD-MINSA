@@ -1,5 +1,5 @@
 """
-gemini.py — Cliente Gemini 1.5 Flash para el simulador de escenarios.
+gemini.py — Cliente Gemini 2.5 Flash para el simulador de escenarios.
 
 REGLA: Gemini SOLO se llama cuando el usuario hace clic en "Analizar con IA",
 nunca automáticamente (respeta el free tier: 15 RPM / 1M tokens/día).
@@ -48,8 +48,6 @@ def analizar_escenario(escenario: dict, criticos, predicciones_resumen: str) -> 
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-
     listado = "\n".join(
         f"- {r['establecimiento']} ({r['departamento']}): "
         f"{r['meses_cobertura']:.1f} meses ({r['meses_cobertura']*30:.0f} días) -> "
@@ -84,6 +82,7 @@ Responde en español como analista del MINSA con:
 Usa los números concretos del escenario. Sé detallado y exhaustivo en tu análisis."""
 
     try:
+        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
         resp = client.models.generate_content(
             model=MODEL_NAME,
             contents=prompt,
@@ -93,8 +92,8 @@ Usa los números concretos del escenario. Sé detallado y exhaustivo en tu anál
             )
         )
         return _limpiar_markdown(resp.text)
-    except Exception as exc:  # noqa: BLE001
-        return f"❌ Error llamando a Gemini: {exc}"
+    except Exception:  # noqa: BLE001
+        return "❌ No se pudo generar el análisis. Revisa la conexión y la configuración de Gemini."
 
 
 def generar_informe_predicciones(anemia_df, cobertura_df, anomalias_df) -> str:
@@ -111,16 +110,14 @@ def generar_informe_predicciones(anemia_df, cobertura_df, anomalias_df) -> str:
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-
-    # ── Resumen de anemia: top departamentos por pacientes en alto riesgo ──
+    # ── Resumen de anemia: top departamentos por atenciones en alto riesgo ──
     if not anemia_df.empty:
         alto = anemia_df[anemia_df["prediccion"].str.contains("Alto", case=False, na=False)]
         top_deptos_anemia = (alto.groupby("departamento").size()
                              .sort_values(ascending=False).head(5))
         resumen_anemia = "\n".join(
-            f"- {dep}: {n} pacientes en alto riesgo" for dep, n in top_deptos_anemia.items()
-        ) or "- (sin pacientes en alto riesgo en el periodo)"
+            f"- {dep}: {n} atenciones en alto riesgo" for dep, n in top_deptos_anemia.items()
+        ) or "- (sin atenciones en alto riesgo en el periodo)"
         total_anemia = len(anemia_df)
     else:
         resumen_anemia = "- (sin predicciones de anemia cargadas)"
@@ -166,14 +163,13 @@ Redacta un INFORME EJECUTIVO en español a partir de las predicciones de los
 
 1) RIESGO DE ANEMIA (HistGradientBoosting, sin hemoglobina) — {total_anemia} predicciones.
 Modelo de tamizaje: estima la probabilidad de anemia ANTES de la prueba de
-hemoglobina, para priorizar a quién tamizar. ROC AUC 0.73, recall 80%, lift 2.8x
-en el decil de mayor riesgo.
-Top departamentos por pacientes en alto riesgo:
+hemoglobina, para priorizar a quién tamizar. Los niveles son relativos a la corrida.
+Top departamentos por atenciones en alto riesgo:
 {resumen_anemia}
 
 2) RIESGO DE DESABASTECIMIENTO DIGEMID (HistGradientBoosting, clasificador) — {total_criticos} medicamentos en riesgo.
 Predice la probabilidad de que cada medicamento caiga en desabastecimiento el mes
-siguiente (AUC 0.93). Medicamentos con mayor riesgo:
+siguiente. Medicamentos con mayor riesgo:
 {resumen_cobertura}
 
 3) ANOMALÍAS DE STOCK (IsolationForest) — {total_anomalias} anomalías detectadas.
@@ -191,6 +187,7 @@ Estructura tu respuesta así:
 Sé concreto, usa los números dados, evita generalidades."""
 
     try:
+        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
         resp = client.models.generate_content(
             model=MODEL_NAME,
             contents=prompt,
@@ -200,5 +197,5 @@ Sé concreto, usa los números dados, evita generalidades."""
             )
         )
         return _limpiar_markdown(resp.text)
-    except Exception as exc:  # noqa: BLE001
-        return f"❌ Error llamando a Gemini: {exc}"
+    except Exception:  # noqa: BLE001
+        return "❌ No se pudo generar el análisis. Revisa la conexión y la configuración de Gemini."

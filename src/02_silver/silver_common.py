@@ -137,6 +137,8 @@ def run_quality_gate(suite_name: str, df, threshold: float | None = None) -> Non
     if threshold is None:
         threshold = float(os.getenv("GE_THRESHOLD", "1.0"))
 
+    if not 0 < threshold <= 1:
+        raise ValueError("GE_THRESHOLD debe estar en (0, 1]")
     expectations = _load_suite(suite_name)
     _log(f"Suite '{suite_name}': {len(expectations)} expectativas | umbral={threshold} | filas={len(df)}")
 
@@ -148,9 +150,8 @@ def run_quality_gate(suite_name: str, df, threshold: float | None = None) -> Non
             etype = exp["expectation_type"]
             kwargs = exp.get("kwargs", {})
             method = getattr(dataset, etype, None)
-            if method is None:
-                _log(f"  ! expectativa desconocida, omitida: {etype}")
-                continue
+            if not etype.startswith("expect_") or not callable(method):
+                raise ValueError(f"Expectativa desconocida en {suite_name}: {etype}")
             res = method(**kwargs)
             ok = bool(res["success"])
             results.append(ok)
@@ -169,8 +170,7 @@ def _short_kwargs(kwargs: Dict[str, Any]) -> str:
 
 def _enforce(results: List[bool], threshold: float, suite_name: str) -> None:
     if not results:
-        _log(f"Suite '{suite_name}' sin expectativas evaluables — gate omitido.")
-        return
+        raise ValueError(f"Suite sin expectativas evaluables: {suite_name}")
     rate = sum(results) / len(results)
     _log(f"Resultado suite '{suite_name}': {sum(results)}/{len(results)} OK (tasa={rate:.2%})")
     if rate < threshold:
@@ -202,17 +202,29 @@ def _fallback_validation(suite_name, df, expectations, threshold) -> None:
             elif etype == "expect_column_values_to_be_unique":
                 ok = not df[col].dropna().duplicated().any()
             else:
-                continue
+                raise ValueError(f"Expectativa sin implementación local: {etype}")
             results.append(bool(ok))
             _log(f"  [{'PASS' if ok else 'FAIL'}] {etype}({col or ''})")
         except Exception as exc:  # noqa: BLE001
-            _log(f"  ! error evaluando {etype}: {exc}")
-            results.append(False)
+            raise ValueError(f"No se pudo evaluar {etype} en {suite_name}") from exc
     _enforce(results, threshold, suite_name)
 
 
 def completed_digemid_keys(s3, bucket, keys):
     """El manifiesto Bronze se actualiza solo al completar todas las regiones del mes."""
     response = s3.get_object(Bucket=bucket, Key="bronze/_state/digemid.json")
-    months = set(json.loads(response["Body"].read())["ingested_months"])
-    return [key for key in keys if key.rsplit("_", 1)[-1][:-5] in months]
+    state = json.loads(response["Body"].read())
+    months = set(state["ingested_months"])
+    manifest = {month: set(files) for month, files in state.get("files_by_month", {}).items()
+                if month in months}
+    available = set(keys)
+    for month, files in manifest.items():
+        if not files or not files.issubset(available):
+            raise ValueError(f"Manifiesto DIGEMID incompleto para {month}")
+    # Compatibilidad con los meses anteriores al registro de archivos por mes.
+    selected = []
+    for key in keys:
+        month = key.rsplit("_", 1)[-1][:-5]
+        if month in months and (month not in manifest or key in manifest[month]):
+            selected.append(key)
+    return selected

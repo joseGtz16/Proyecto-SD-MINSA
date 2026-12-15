@@ -53,7 +53,9 @@ function TarjetaEess({ item }: { item: EessAlerta }) {
               <Text style={styles.badgeTexto}>
                 {item.riesgo_max != null
                   ? `${Math.round(item.riesgo_max * 100)}% riesgo`
-                  : `${item.meses_cobertura_min.toFixed(1)} meses`}
+                  : item.meses_cobertura_min != null
+                    ? `${item.meses_cobertura_min.toFixed(1)} meses`
+                    : 'Sin cobertura informada'}
               </Text>
             </View>
             <Text style={styles.chevron}>{abierta ? '▲' : '▼'}</Text>

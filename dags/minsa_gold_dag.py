@@ -1,7 +1,7 @@
 """
 minsa_gold_dag.py — Capa Gold (modelo estrella) en Amazon Redshift Serverless.
 Ejecuta los loaders psycopg2 ORIGINALES (lógica intacta) de forma SECUENCIAL
-(nunca en paralelo: varios loaders hacen TRUNCATE/INSERT sobre dimensiones
+(nunca en paralelo: varios loaders hacen DELETE/INSERT sobre dimensiones
 compartidas como dim_establecimiento y dim_tiempo, y correrlos en paralelo
 puede producir deadlocks en Redshift), valida conteos y corre VACUUM + ANALYZE
 (Redshift). Loaders psycopg2 sin cambios.
@@ -47,6 +47,7 @@ def _quality_check(**_):
     from gold_common import get_db_config, jlog
     conn = psycopg2.connect(**get_db_config())
     cur = conn.cursor()
+    vacias = []
     for tbl in ["dim_tiempo", "dim_geografia", "dim_establecimiento", "dim_paciente",
                 "dim_diagnostico", "dim_medicamento", "hecho_atencion_anemia", "hecho_evaluacion_dci",
                 "hecho_disponibilidad_medicamentos", "hecho_stock_medicamento"]:
@@ -54,9 +55,11 @@ def _quality_check(**_):
         n = cur.fetchone()[0]
         jlog(f"{tbl}: {n} filas", source="GOLD-QC")
         if n == 0:
-            jlog(f"ADVERTENCIA: {tbl} vacía", source="GOLD-QC", level="WARNING")
+            vacias.append(tbl)
     cur.close()
     conn.close()
+    if vacias:
+        raise ValueError(f"Tablas Gold vacías: {', '.join(vacias)}")
 
 
 def _vacuum_analyze(**_):
@@ -108,7 +111,7 @@ with DAG(
     quality_check = PythonOperator(
         task_id="gold_quality_check",
         python_callable=_quality_check,
-        trigger_rule=TriggerRule.ALL_DONE,
+        trigger_rule=TriggerRule.ALL_SUCCESS,
     )
     vacuum_analyze = PythonOperator(task_id="rds_vacuum_analyze", python_callable=_vacuum_analyze)
 

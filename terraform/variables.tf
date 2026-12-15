@@ -142,3 +142,17 @@ variable "ses_recipient_email" {
   type    = string
   default = "destinatario@example.com"
 }
+
+variable "mobile_alert_jwt" {
+  description = "Configuración OIDC opcional para POST /simular/alerta."
+  type        = object({ issuer = string, audience = string, scope = string })
+  default     = null
+  validation {
+    condition = var.mobile_alert_jwt == null ? true : (
+      startswith(var.mobile_alert_jwt.issuer, "https://") &&
+      length(trimspace(var.mobile_alert_jwt.audience)) > 0 &&
+      length(trimspace(var.mobile_alert_jwt.scope)) > 0
+    )
+    error_message = "Se requiere issuer HTTPS, audience y scope para enviar alertas."
+  }
+}

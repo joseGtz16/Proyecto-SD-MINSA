@@ -204,3 +204,10 @@ def test_migracion_idempotente_no_hace_nada_si_ya_estan(mod):
     mod._asegurar_columnas(cur, "pred_anemia",
                            {"riesgo_tamizaje_prob": "NUMERIC(6,4)", "riesgo_tamizaje_pred": "BOOLEAN"}, None, "t")
     assert not [s for s, _ in cur.sql if s.startswith("ALTER")]
+
+
+def test_codigos_con_ceros_iniciales(mod, monkeypatch):
+    csv = b"codigo_renipress,codigo_med,periodo,probabilidad\n00017,008,202601,0.48410087719298245\n"
+    monkeypatch.setattr(mod, "S3", FakeS3({"pred.csv": csv}))
+    row = mod._read_csv("", "pred.csv").iloc[0]
+    assert tuple(row) == ("00017", "008", "202601", 0.48410087719298245)

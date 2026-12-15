@@ -9,21 +9,26 @@ import Slider from '@react-native-community/slider';
 import { Picker } from '@react-native-picker/picker';
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { ActivityIndicator, Button, Card, Divider, Snackbar, Text } from 'react-native-paper';
+import { ActivityIndicator, Button, Card, Divider, Snackbar, Text, TextInput } from 'react-native-paper';
 import Markdown from '../components/Markdown';
 import { simular, simularConAlerta } from '../lib/api';
 import { DEPARTAMENTOS } from '../lib/departamentos';
 import { notificarSimulacionCritica } from '../lib/notifications';
 import type { SimulacionResponse } from '../lib/types';
 
+const requiereToken = process.env.EXPO_PUBLIC_API_URL?.startsWith('https://') ?? false;
+
 export default function SimuladorScreen() {
-  const [departamento, setDepartamento] = useState<string>('LIMA');
+  const [token, setToken] = useState('');
+  const [departamento, setDepartamento] = useState<string>('PUNO');
   const [reduccion, setReduccion] = useState<number>(30);
   const [incremento, setIncremento] = useState<number>(0);
   const [resultado, setResultado] = useState<SimulacionResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [snack, setSnack] = useState<string | null>(null);
+
+  const ocupado = loading || enviando;
 
   const ejecutar = async () => {
     setLoading(true);
@@ -32,7 +37,10 @@ export default function SimuladorScreen() {
       const res = await simular(departamento, reduccion, incremento);
       setResultado(res);
       // Notificación push local si el escenario produce EESSs críticos
-      await notificarSimulacionCritica(res.eess_criticos, res.escenario.departamento);
+      if (res.eess_criticos > 0) {
+        await notificarSimulacionCritica(res.eess_criticos, res.escenario.departamento)
+          .catch(() => setSnack('Simulación lista. No se pudo mostrar la notificación local.'));
+      }
     } catch (e: any) {
       setSnack(`Error simulando: ${e?.message ?? e}`);
     } finally {
@@ -43,7 +51,7 @@ export default function SimuladorScreen() {
   const enviarAlerta = async () => {
     setEnviando(true);
     try {
-      const res = await simularConAlerta(departamento, reduccion, incremento);
+      const res = await simularConAlerta(departamento, reduccion, incremento, token.trim());
       setResultado(res);
       if (res.alerta?.email_enviado) {
         setSnack(`✓ Alerta enviada por email a ${res.alerta.destinatario}`);
@@ -51,8 +59,13 @@ export default function SimuladorScreen() {
         setSnack(res.alerta?.motivo ?? 'No se envió email');
       }
     } catch (e: any) {
-      setSnack(`Error enviando alerta: ${e?.message ?? e}`);
+      if ([401, 403].includes(e?.response?.status)) {
+        setSnack('Acceso denegado. Verifica tu token y el permiso para enviar alertas.');
+      } else {
+        setSnack('No se pudo confirmar el envío. Verifica el correo antes de reintentar.');
+      }
     } finally {
+      setToken('');
       setEnviando(false);
     }
   };
@@ -67,7 +80,8 @@ export default function SimuladorScreen() {
           <View style={styles.pickerBox}>
             <Picker
               selectedValue={departamento}
-              onValueChange={setDepartamento}
+              enabled={!ocupado}
+              onValueChange={value => { setDepartamento(value); setResultado(null); }}
               style={styles.picker}
               mode="dropdown"
             >
@@ -85,7 +99,8 @@ export default function SimuladorScreen() {
             maximumValue={100}
             step={5}
             value={reduccion}
-            onValueChange={setReduccion}
+            disabled={ocupado}
+            onValueChange={value => { setReduccion(value); setResultado(null); }}
             minimumTrackTintColor="#d9534f"
             thumbTintColor="#003366"
           />
@@ -98,7 +113,8 @@ export default function SimuladorScreen() {
             maximumValue={200}
             step={10}
             value={incremento}
-            onValueChange={setIncremento}
+            disabled={ocupado}
+            onValueChange={value => { setIncremento(value); setResultado(null); }}
             minimumTrackTintColor="#f0ad4e"
             thumbTintColor="#003366"
           />
@@ -107,11 +123,13 @@ export default function SimuladorScreen() {
             mode="contained"
             onPress={ejecutar}
             loading={loading}
+            disabled={ocupado}
             buttonColor="#003366"
             style={{ marginTop: 16 }}
           >
-            Simular
+            {loading ? "Consultando datos…" : "Simular"}
           </Button>
+          {loading && <Text>La primera consulta puede tardar un minuto mientras se reactiva la base.</Text>}
         </Card.Content>
       </Card>
 
@@ -145,13 +163,24 @@ export default function SimuladorScreen() {
                   … y {resultado.eess_criticos - 15} más
                 </Text>
               )}
+              {requiereToken && (
+                <TextInput
+                  label="Token de acceso para enviar la alerta"
+                  value={token}
+                  onChangeText={setToken}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  disabled={ocupado}
+                />
+              )}
               <Button
                 mode="contained-tonal"
                 onPress={enviarAlerta}
                 loading={enviando}
                 icon="email-alert"
                 style={{ marginTop: 12 }}
-                disabled={resultado.eess_criticos === 0}
+                disabled={ocupado || resultado.eess_criticos === 0 || (requiereToken && !token.trim())}
               >
                 Enviar alerta por email
               </Button>

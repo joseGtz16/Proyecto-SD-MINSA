@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Tuple
 import requests
 
 from config import (
+    S3_BUCKET,
     SIEN_HIS_PACKAGE_URL,
     SIEN_HIS_TARGET_YEARS,
     S3_PREFIX_SIEN_HIS,
@@ -30,6 +31,7 @@ from config import (
     SAMPLE_SIEN_RESOURCES,
 )
 from storage.s3_client import upload_bytes, key_exists
+from utils.archive import MAX_DOWNLOAD, validate_archive
 from utils.logger import StructuredLogger
 from utils.temp_manager import ensure_clean_dir, cleanup_dir
 
@@ -188,6 +190,9 @@ def _download_and_extract(url: str, tmp_dir: Path) -> Path:
 
     for chunk in resp.iter_content(chunk_size=chunk_size):
         if chunk:
+            if bytes_descargados + len(chunk) > MAX_DOWNLOAD:
+                resp.close()
+                raise ValueError("El ZIP de SIEN-HIS supera el límite de descarga")
             zip_buffer.write(chunk)
             bytes_descargados += len(chunk)
 
@@ -207,6 +212,7 @@ def _download_and_extract(url: str, tmp_dir: Path) -> Path:
     extract_dir.mkdir(parents=True, exist_ok=True)
 
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        validate_archive(zf)
         zf.extractall(extract_dir)
         members = zf.namelist()
 
@@ -259,7 +265,7 @@ def _upload_csvs_from_extraction(
                     "CSV ya existe en S3 — omitiendo subida",
                     s3_key=s3_key,
                 )
-                uris.append(f"s3://{s3_key}")  # lo contamos como procesado
+                uris.append(f"s3://{S3_BUCKET}/{s3_key}")  # lo contamos como procesado
                 continue
 
             # Saneamiento estricto ASCII para evitar rechazos por la 'ñ' en metadatos S3
@@ -320,8 +326,11 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         try:
             extract_dir = _download_and_extract(url, tmp_dir / rid)
             uris        = _upload_csvs_from_extraction(extract_dir, grupo, year, ingestion_ts)
+            if not uris:
+                raise ValueError("Recurso SIEN-HIS sin CSV utilizables")
             total_uris.extend(uris)
             state_patch[rid] = new_ts
+            cleanup_dir(extract_dir)
             logger.info("Recurso infantil inyectado con éxito", name=name, csvs_subidos=len(uris))
 
         except Exception as exc:  # noqa: BLE001 -- se acumula el error por elemento y se continua; el llamador decide si el conjunto falla
