@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Prueba local sin AWS, Docker ni acceso a un remoto Git.
+# Se carga el script bajo prueba con una ruta calculada en tiempo de ejecucion.
+# shellcheck source=deploy/airflow/remote_deploy.sh disable=SC1090
 set -euo pipefail
 script="$(cd "$(dirname "$0")/.." && pwd)/deploy/airflow/remote_deploy.sh"
 tmp=$(mktemp -d)
