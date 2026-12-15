@@ -4,10 +4,10 @@
 
 ## Acceso y demostración
 
-- [Airflow](https://184.193.80.162) · Usuario `admin`. Consulta `AIRFLOW_ADMIN_PASSWORD` en el archivo local `.env` de la raíz. No pegues la contraseña en el repositorio ni la proyectes en pantalla.
+- [Airflow](https://44.213.83.220) · Usuario `admin`. Consulta `AIRFLOW_ADMIN_PASSWORD` en el archivo local `.env` de la raíz. No pegues la contraseña en el repositorio ni la proyectes en pantalla.
 - El acceso está restringido a la IP autorizada. Si cambia la red, revisa `SSH_ALLOWED_CIDR`. El certificado es autofirmado. Comprueba la huella SHA-256 antes de introducir credenciales.
 
-  `4C:7C:DE:E2:42:9B:7C:B6:89:81:53:18:26:25:4B:AF:32:E6:B2:49:91:33:24:40:FD:F6:80:1B:AD:17:04:49`
+  `59:5A:11:E1:4B:91:FB:8B:8D:5E:A6:5B:C7:40:11:36:1E:BE:F9:4D:C2:57:D4:20:9F:58:F5:69:68:12:1E:E2`
 
 - [x] Verificar la huella HTTPS y el estado saludable del programador.
 - [ ] Ensayar el inicio de sesión desde la red de la exposición. Abrir **minsa_continuidad_dag → Grid** y mostrar las dos ejecuciones exitosas. Ante problemas de conectividad, abrir [el informe local](MINSA.html).

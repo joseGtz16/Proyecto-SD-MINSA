@@ -42,6 +42,8 @@ with DAG(
             task_id=f"ingest_{source}",
             retries=0 if source == "digemid" else 1,
             function_name=f"minsa-bronze-{source}",
+            # Esperar los 900 s de Lambda y evitar reinvocar una descarga en curso.
+            botocore_config={"read_timeout": 930, "retries": {"total_max_attempts": 1}},
             # invocación síncrona; si la Lambda lanza error, la tarea falla
         )
 

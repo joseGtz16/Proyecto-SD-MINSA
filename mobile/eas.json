@@ -10,7 +10,7 @@
       },
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://b0qvwwvudd.execute-api.us-east-1.amazonaws.com/prod"
+        "EXPO_PUBLIC_API_URL": "https://bdnryco19d.execute-api.us-east-1.amazonaws.com/prod"
       }
     },
     "production": {
@@ -18,7 +18,7 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://b0qvwwvudd.execute-api.us-east-1.amazonaws.com/prod"
+        "EXPO_PUBLIC_API_URL": "https://bdnryco19d.execute-api.us-east-1.amazonaws.com/prod"
       }
     }
   },

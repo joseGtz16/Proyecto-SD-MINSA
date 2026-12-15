@@ -32,7 +32,7 @@ aparece únicamente al compilar.
 En `mobile/.env` (gitignoreado, no se sube al repo):
 
 ```bash
-EXPO_PUBLIC_API_URL=https://b0qvwwvudd.execute-api.us-east-1.amazonaws.com/prod
+EXPO_PUBLIC_API_URL=https://bdnryco19d.execute-api.us-east-1.amazonaws.com/prod
 GOOGLE_MAPS_API_KEY=AIza...        # la que acabas de crear
 ```
 

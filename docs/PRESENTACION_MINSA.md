@@ -3,7 +3,7 @@
 ## Demostración en tres minutos
 
 1. Abre [el informe local](MINSA.html) en el navegador. Funciona sin Internet. Explica que se procesaron dos fuentes de periodos distintos. SIEN-HIS contiene atenciones y un mismo paciente podría aparecer varias veces. DIGEMID cuenta registros de establecimientos por ámbito sanitario.
-2. En [Airflow](https://184.193.80.162) entra en **minsa_continuidad_dag → Grid**. Muestra las dos corridas exitosas. En **Graph** las dos tareas son independientes y se ejecutan de una en una para reducir la memoria usada en EC2. En **Logs** busca «registros conciliados». El acceso está restringido a la IP autorizada. El servidor usa un certificado autofirmado.
+2. En [Airflow](https://44.213.83.220) entra en **minsa_continuidad_dag → Grid**. Muestra las dos corridas exitosas. En **Graph** las dos tareas son independientes y se ejecutan de una en una para reducir la memoria usada en EC2. En **Logs** busca «registros conciliados». El acceso está restringido a la IP autorizada. El servidor usa un certificado autofirmado.
 3. Si quieres repetirlo en directo, usa **Trigger DAG** únicamente en `minsa_continuidad_dag`. No tiene calendario. Lee los Parquet validados de S3, actualiza el resumen en Redshift en una transacción por fuente y publica los JSON agregados en S3. Una nueva ejecución puede generar gasto en Redshift. Para evitarlo, muestra las dos ejecuciones existentes.
 4. Explica el resultado de la prueba de repetición. Las dos corridas dejaron 18 grupos únicos. La segunda ejecución mantuvo los totales y no duplicó filas.
 
