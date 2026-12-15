@@ -333,6 +333,10 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         try:
             uploaded, errors = _ingest_month(year, month, page_url, ingestion_ts)
         except requests.RequestException as exc:
+            ultimo_cerrado = (datetime.utcnow().replace(day=1) - relativedelta(months=1)).strftime("%Y%m")
+            if year_month == ultimo_cerrado and getattr(exc.response, "status_code", None) == 404:
+                logger.info("Mes aún no publicado por DIGEMID; se omite", year_month=year_month)
+                continue
             if exc.response is not None and exc.response.status_code == 429 and not months_ingested:
                 raise DigemidRateLimit("DIGEMID 429. Detener el lote y respetar Retry-After.") from exc
             all_errors.append({"year_month": year_month, "error": str(exc)})

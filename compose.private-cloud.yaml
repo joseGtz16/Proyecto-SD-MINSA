@@ -56,7 +56,7 @@ x-common-env: &common-env
   SAMPLE_MODE: ${SAMPLE_MODE:-true}
   DIGEMID_DETALLE_PERIODOS: all        # solo silver.digemid_detalle (como ENV_EXTRA del DAG)
   DIGEMID_DETALLE_MAX_PERIODOS: ${DIGEMID_DETALLE_MAX_PERIODOS:-4}   # solo con SAMPLE_MODE: acota el scatter
-  SIEN_ANIOS: "2025"
+  SIEN_ANIOS: ${SIEN_ANIOS:-}          # vacío: de 2024 al año en curso
   GE_THRESHOLD: ${GE_THRESHOLD:-0.9}
   # Seguridad OIDC (perfil auth)
   AUTH_ENABLED: ${AUTH_ENABLED:-false}

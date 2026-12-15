@@ -12,6 +12,10 @@ datos" fuerza la recarga manual (st.cache_data.clear + st.rerun).
 """
 from __future__ import annotations
 
+import hmac
+import os
+import time
+
 import streamlit as st
 
 st.set_page_config(page_title="MINSA — Plataforma de Datos",
@@ -19,6 +23,20 @@ st.set_page_config(page_title="MINSA — Plataforma de Datos",
 
 from styles import inject_minsa_styles
 inject_minsa_styles()
+
+# Acceso con contraseña: activo cuando existe STREAMLIT_PASSWORD (despliegue público).
+CLAVE = os.getenv("STREAMLIT_PASSWORD", "")
+if CLAVE and not st.session_state.get("autenticado"):
+    with st.form("acceso"):
+        intento = st.text_input("Contraseña", type="password")
+        enviado = st.form_submit_button("Entrar")
+    if enviado:
+        if hmac.compare_digest(intento.encode(), CLAVE.encode()):
+            st.session_state["autenticado"] = True
+            st.rerun()
+        time.sleep(2)  # frena los intentos repetidos
+        st.error("Contraseña incorrecta.")
+    st.stop()
 
 from lib.redshift import ErrorConsulta  # noqa: E402
 from views import dashboard, pipeline, predicciones, simulador, stock  # noqa: E402
@@ -55,6 +73,8 @@ pages = [
     st.Page(pipeline.render, title="Pipeline distribuido", icon="🛰️",
             url_path="pipeline"),
 ]
+if os.getenv("MINSA_OCULTAR_PIPELINE"):  # esa vista solo funciona con la nube privada
+    pages = [p for p in pages if p.url_path != "pipeline"]
 try:
     st.navigation(pages).run()
 except ErrorConsulta as exc:

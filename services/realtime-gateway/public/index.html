@@ -4,46 +4,80 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MINSA · Pipeline en vivo</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23003366'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%234c8dff'/%3E%3C/svg%3E">
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2733; --muted: #6b7785; --line: #e3e7ec;
-    --accent: #003366; --ok: #1f8a4c; --run: #c98a00; --fail: #c0392b; --skip: #9aa5b1; --queued: #3b6fb6;
+    --bg: #eef2f7; --panel: #ffffff; --panel2: #f7f9fc; --ink: #16202c; --muted: #66758a; --line: #dfe5ee;
+    --accent: #1d63d8; --ok: #15895a; --run: #b7791f; --fail: #c93b3b; --queued: #5b6fd6; --idle: #a6b1c0;
+    --bronze: #b06a35; --silver: #6f8298; --gold: #b8901c; --ml: #7c55c9;
+    --shadow: 0 1px 2px rgba(16,32,56,.06), 0 6px 20px rgba(16,32,56,.06);
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #0f141a; --panel: #161d25; --ink: #e6edf3; --muted: #93a1b0; --line: #26313d;
-            --accent: #7fb2ff; }
+    :root { --bg: #0b1016; --panel: #131a23; --panel2: #0f151d; --ink: #e8eef5; --muted: #8d9cb0; --line: #222d3a;
+            --accent: #5b9bff; --ok: #35c48a; --run: #f0ab3c; --fail: #ff6b6b; --queued: #8b9cff; --idle: #46566a;
+            --bronze: #d48a52; --silver: #a9bbd0; --gold: #e0b73c; --ml: #a988f0; --shadow: 0 6px 24px rgba(0,0,0,.35); }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
-  header { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-  h1 { font-size: 18px; margin: 0; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
-  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; padding: 16px 20px; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
-  .wide { grid-column: 1 / -1; }
-  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
-  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 6px; background: var(--skip); }
-  .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-  .layer h3 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
-  .step { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; font-family: ui-monospace, monospace; font-size: 12px; }
-  .s-queued { border-color: var(--queued); } .s-queued .dot { background: var(--queued); }
-  .s-started { border-color: var(--run); } .s-started .dot { background: var(--run); animation: pulse 1s infinite; }
-  .s-completed { border-color: var(--ok); } .s-completed .dot { background: var(--ok); }
-  .s-failed { border-color: var(--fail); } .s-failed .dot { background: var(--fail); }
-  .s-skipped { opacity: .55; }
-  @keyframes pulse { 50% { opacity: .3; } }
-  .bar { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; }
-  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
-  #log { height: 260px; overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; }
-  #tx div, #alerts div { padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
-  #login[hidden] { display: none; }
-  #login input { font: inherit; width: 110px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
-  button, select { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
-  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;
+           padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; }
   .muted { color: var(--muted); }
+  .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  button, select, #login input { font: inherit; padding: 8px 14px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); }
+  button, select { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.1); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #login[hidden] { display: none; }
+  #login input { width: 110px; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
+  .dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--idle); }
+  .wrap { max-width: 1680px; margin: 0 auto; padding: 18px 24px 32px; display: grid; gap: 16px; }
+  section, .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); min-width: 0; }
+  section { padding: 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+  .kpi { padding: 14px 18px; }
+  .kpi b { display: block; font-size: 27px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .kpi span { font-size: 12px; color: var(--muted); }
+  .progress { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 0 0 16px; }
+  .progress > div, .bar > div { height: 100%; width: 0; background: var(--ok); transition: width .4s; }
+  .layers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
+  .layer { position: relative; background: var(--panel2); border: 1px solid var(--line); border-top: 3px solid var(--c); border-radius: 12px; padding: 12px; }
+  .layer:not(:last-child)::after { content: "›"; position: absolute; right: -21px; top: 42%; font-size: 28px; color: var(--muted); }
+  .layer h3 { display: flex; justify-content: space-between; margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--c); }
+  .layer h3 small { color: var(--muted); font-size: 12px; }
+  .step { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 9px 11px; margin-bottom: 8px;
+          background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--idle); border-radius: 9px; transition: border-color .3s; }
+  .step strong { display: block; font-size: 13px; overflow-wrap: anywhere; }
+  .step small { display: block; font-size: 11px; color: var(--muted); }
+  .step time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .s-queued { border-left-color: var(--queued); } .s-queued .dot { background: var(--queued); }
+  .s-started { border-color: var(--run); } .s-started .dot { background: var(--run); animation: pulse 1s infinite; }
+  .s-completed { border-left-color: var(--ok); } .s-completed .dot { background: var(--ok); }
+  .s-failed { border-color: var(--fail); } .s-failed .dot { background: var(--fail); }
+  .s-skipped { opacity: .5; }
+  @keyframes pulse { 50% { opacity: .25; transform: scale(1.4); } }
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+  .c4 { grid-column: span 4; } .c8 { grid-column: span 8; }
+  .scroll { max-height: 320px; overflow: auto; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .row:last-child { border-bottom: 0; }
+  .row .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grow { flex: 1; min-width: 0; }
+  .tag { flex: none; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; border: 1px solid currentColor; color: var(--muted); }
+  .t-begin, .t-running { color: var(--queued); } .t-prepared, .t-partial { color: var(--run); } .t-decision { color: var(--accent); }
+  .t-committed, .t-completed { color: var(--ok); } .t-recovered { color: var(--ml); } .t-aborted, .t-failed { color: var(--fail); }
+  button.run { display: flex; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 9px 4px; }
+  button.run:hover, button.run.sel { background: var(--panel2); }
+  .bar { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; }
+  .bar > div { background: var(--accent); }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  #log { height: 260px; overflow: auto; font-size: 12px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+  @media (max-width: 1100px) { .layers { grid-template-columns: repeat(2, minmax(0, 1fr)); } .layer::after { display: none; } .c4, .c8 { grid-column: 1 / -1; } }
+  @media (max-width: 620px) { .layers { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -66,36 +100,49 @@
       <option value="after_decision">caída tras DECISIÓN</option>
     </select>
     <button class="primary" id="run">Iniciar corrida</button>
-    <span class="pill" id="conn"><span class="dot"></span>desconectado</span>
+    <span class="pill" id="conn"><span class="dot"></span><span>desconectado</span></span>
   </div>
 </header>
-<main>
-  <section class="wide">
-    <h2>Saga coreografiada <span class="muted" id="runId"></span></h2>
+<main class="wrap">
+  <div class="kpis">
+    <div class="kpi"><b id="kState">—</b><span>estado de la corrida</span></div>
+    <div class="kpi"><b id="kSteps">0 / 0</b><span>pasos completados</span></div>
+    <div class="kpi"><b id="kTime">—</b><span>duración</span></div>
+    <div class="kpi"><b id="kRuns">—</b><span>corridas en el historial</span></div>
+  </div>
+  <section>
+    <h2>Saga coreografiada <span class="mono" id="runId"></span></h2>
+    <div class="progress"><div id="total"></div></div>
     <div class="layers" id="layers"></div>
   </section>
-  <section>
-    <h2>Scatter-gather DIGEMID (map/reduce)</h2>
-    <div class="bar"><div id="sgBar"></div></div>
-    <p class="muted" id="sgText">sin particiones</p>
-    <div id="workers" class="kv"></div>
-  </section>
-  <section>
-    <h2>Transacciones distribuidas (2PC)</h2>
-    <div id="tx" class="muted">esperando eventos tx.2pc.*</div>
-  </section>
-  <section>
-    <h2>Alertas</h2>
-    <div id="alerts" class="muted">sin alertas</div>
-  </section>
-  <section>
-    <h2>Métricas del flujo (RxJS scan + sampleTime)</h2>
-    <div id="stats" class="kv"></div>
-  </section>
-  <section class="wide">
-    <h2>Eventos (lotes agrupados con groupBy + bufferTime)</h2>
-    <div id="log"></div>
-  </section>
+  <div class="grid">
+    <section class="c4">
+      <h2>Historial de corridas</h2>
+      <div class="scroll" id="history"><span class="muted">sin corridas</span></div>
+    </section>
+    <section class="c8">
+      <h2>Transacciones distribuidas (2PC)</h2>
+      <div class="scroll" id="tx"><span class="muted">Los eventos 2PC se muestran mientras ocurren.</span></div>
+    </section>
+    <section class="c4">
+      <h2>Scatter-gather DIGEMID (map/reduce)</h2>
+      <div class="bar"><div id="sgBar"></div></div>
+      <p class="muted" id="sgText">sin particiones</p>
+      <div id="workers" class="kv"></div>
+    </section>
+    <section class="c4">
+      <h2>Alertas</h2>
+      <div class="scroll" id="alerts"><span class="muted">sin alertas</span></div>
+    </section>
+    <section class="c4">
+      <h2>Métricas del flujo (RxJS scan + sampleTime)</h2>
+      <div id="stats" class="kv"><span class="muted">esperando eventos</span></div>
+    </section>
+    <section class="c8" style="grid-column:1/-1">
+      <h2>Eventos (lotes agrupados con groupBy + bufferTime)</h2>
+      <div id="log" class="mono"></div>
+    </section>
+  </div>
 </main>
 <script>
 const STEPS = {
@@ -104,76 +151,170 @@ const STEPS = {
   gold: ['star', 'dci', 'digemid', 'digemid_detalle', 'ml_results'],
   ml: ['anemia', 'digemid'],
 };
+const LABEL = { idle: 'sin ejecutar', queued: 'en cola', started: 'ejecutando', completed: 'completado', failed: 'falló', skipped: 'omitido' };
+const RUN_LABEL = { running: 'En curso', completed: 'Completada', partial: 'Parcial', failed: 'Fallida' };
 const API = (new URLSearchParams(location.search).get('api')) || (location.port === '8090' ? `${location.protocol}//${location.hostname}:8000` : '');
-let currentRun = null;
+let currentRun = null, startedAt = null, finishedAt = null;
 const workers = {};
 
+const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+const stamp = (s) => s ? new Date(String(s).replace(' ', 'T')) : null;
+function secs(a, b) {
+  if (!a || !b) return '';
+  const s = Math.max(0, (b - a) / 1000);
+  return s < 60 ? `${s.toFixed(s < 10 ? 1 : 0)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+}
 
 function renderLayers() {
-  const root = document.getElementById('layers');
+  const root = $('layers');
   root.textContent = '';
   for (const [layer, names] of Object.entries(STEPS)) {
     const box = el('div', 'layer');
-    box.appendChild(el('h3', null, layer));
+    box.style.setProperty('--c', `var(--${layer})`);
+    const title = el('h3', null, layer);
+    const count = el('small'); count.id = `count-${layer}`; title.appendChild(count);
+    box.appendChild(title);
     for (const n of names) {
-      const s = el('div', 'step');
+      const s = el('div', 'step s-idle');
       s.id = `step-${layer}-${n}`;
-      const label = el('span'); label.appendChild(el('span', 'dot')); label.appendChild(document.createTextNode(n));
-      s.appendChild(label); s.appendChild(el('span', 'muted', ''));
+      const text = el('div'); text.append(el('strong', 'mono', n), el('small', null, LABEL.idle));
+      s.append(el('span', 'dot'), text, el('time'));
       box.appendChild(s);
     }
     root.appendChild(box);
   }
+  summarize();
 }
 
-function setStep(step, status, worker) {
-  const [layer, name] = step.split('.');
-  const node = document.getElementById(`step-${layer}-${name}`);
+function summarize() {
+  let done = 0, active = 0;
+  for (const [layer, names] of Object.entries(STEPS)) {
+    const nodes = names.map((n) => $(`step-${layer}-${n}`)).filter(Boolean);
+    const ok = nodes.filter((n) => n.classList.contains('s-completed')).length;
+    const used = nodes.filter((n) => !n.classList.contains('s-idle')).length;
+    if ($(`count-${layer}`)) $(`count-${layer}`).textContent = used ? `${ok}/${used}` : '';
+    done += ok; active += used;
+  }
+  $('kSteps').textContent = `${done} / ${active}`;
+  $('total').style.width = active ? `${Math.round(100 * done / active)}%` : '0';
+}
+
+function setStep(step, status, worker, duration) {
+  const [layer, name] = String(step).split('.');
+  const node = $(`step-${layer}-${name}`);
   if (!node) return;
   node.className = `step s-${status}`;
-  node.lastChild.textContent = worker ? worker.split('-').slice(-1)[0].slice(0, 6) : status;
+  const who = worker ? ` · ${worker.split('-').slice(-1)[0].slice(0, 6)}` : '';
+  node.querySelector('small').textContent = (LABEL[status] || status) + who;
+  if (duration != null) node.querySelector('time').textContent = duration;
+  summarize();
+}
+
+function setRun(status) {
+  const k = $('kState');
+  k.textContent = RUN_LABEL[status] || status || '—';
+  k.className = `t-${status}`;
+}
+
+function tick() { $('kTime').textContent = secs(startedAt, finishedAt || (startedAt ? new Date() : null)) || '—'; }
+setInterval(tick, 1000);
+
+// Corridas guardadas en el catálogo (API REST): pinta el estado real aunque la página se abra después.
+async function api(path) {
+  const r = await fetch(`${API}/api/v1${path}`, { headers: authHeaders() });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+async function loadRun(id) {
+  let run;
+  try { run = await api(`/pipeline/runs/${id}`); } catch (_) { return; }
+  if (currentRun !== run.run_id) { currentRun = run.run_id; renderLayers(); }
+  $('runId').textContent = run.run_id;
+  startedAt = stamp(run.requested_at); finishedAt = stamp(run.finished_at); tick();
+  setRun(run.status);
+  const map = { pending: 'queued', queued: 'queued', running: 'started', started: 'started' };
+  for (const s of run.steps || []) {
+    setStep(s.step, map[s.status] || s.status, s.worker, secs(stamp(s.started_at), stamp(s.finished_at)));
+  }
+  document.querySelectorAll('button.run').forEach((b) => b.classList.toggle('sel', b.dataset.id === run.run_id));
+}
+
+async function loadHistory() {
+  let runs;
+  try { runs = await api('/pipeline/runs?limit=15'); } catch (_) { return []; }
+  $('kRuns').textContent = runs.length >= 15 ? '15+' : runs.length;
+  if (!runs.length) return runs;
+  const root = $('history'); root.textContent = '';
+  for (const r of runs) {
+    const b = el('button', 'run row'); b.type = 'button'; b.dataset.id = r.run_id;
+    b.classList.toggle('sel', r.run_id === currentRun);
+    const info = el('span', 'grow');
+    info.append(el('span', 'mono', r.run_id.slice(0, 8)), el('span', 'muted', `  ${stamp(r.requested_at).toLocaleTimeString()} · ${(r.sources || []).length} fuentes`));
+    b.append(info, el('span', 'muted', secs(stamp(r.requested_at), stamp(r.finished_at))), el('span', `tag t-${r.status}`, RUN_LABEL[r.status] || r.status));
+    b.onclick = () => loadRun(r.run_id);
+    root.appendChild(b);
+  }
+  return runs;
+}
+
+let pending = null;
+function refreshSoon() {
+  if (pending) return;
+  pending = setTimeout(async () => { pending = null; await loadHistory(); if (currentRun) await loadRun(currentRun); }, 1500);
 }
 
 function logLine(text) {
-  const log = document.getElementById('log');
+  const log = $('log');
   log.textContent = `${new Date().toLocaleTimeString()}  ${text}\n` + log.textContent.slice(0, 20000);
+}
+
+function addRow(id, ...nodes) {
+  const root = $(id);
+  if (root.firstElementChild && root.firstElementChild.classList.contains('muted')) root.textContent = '';
+  const row = el('div', 'row'); row.append(...nodes); root.prepend(row);
+  while (root.children.length > 80) root.lastChild.remove();
 }
 
 function handleEvent(e) {
   const p = e.payload || {};
   const [layer, kind] = e.type.split('.');
+  if (e.type === 'pipeline.run.requested') {
+    currentRun = e.run_id; $('runId').textContent = e.run_id; startedAt = new Date(); finishedAt = null;
+    for (const k of Object.keys(workers)) delete workers[k];
+    renderLayers(); setRun('running');
+  }
   if (['bronze', 'silver', 'gold', 'ml'].includes(layer)) {
     if (kind === 'request') setStep(p.step, 'queued');
     else if (['started', 'completed', 'failed', 'skipped'].includes(kind)) setStep(p.step, kind, p.worker);
     else if (kind === 'progress') {
-      document.getElementById('sgBar').style.width = `${Math.round(100 * p.done / p.total)}%`;
-      document.getElementById('sgText').textContent = `${p.done}/${p.total} particiones procesadas`;
+      $('sgBar').style.width = `${Math.round(100 * p.done / p.total)}%`;
+      $('sgText').textContent = `${p.done}/${p.total} particiones procesadas`;
       workers[p.worker] = (workers[p.worker] || 0) + 1;
-      const w = document.getElementById('workers'); w.textContent = '';
-      for (const [k, v] of Object.entries(workers)) { w.appendChild(el('span', 'muted', k)); w.appendChild(el('span', null, `${v} maps`)); }
+      const w = $('workers'); w.textContent = '';
+      for (const [k, v] of Object.entries(workers)) w.append(el('span', 'muted mono', k), el('span', null, `${v} maps`));
     }
   }
-  if (e.type === 'pipeline.run.requested') { currentRun = e.run_id; document.getElementById('runId').textContent = e.run_id; renderLayers(); }
   if (layer === 'tx') {
-    const tx = document.getElementById('tx');
-    if (tx.classList.contains('muted')) { tx.textContent = ''; tx.classList.remove('muted'); }
-    tx.prepend(el('div', null, `${p.phase.toUpperCase()}  ${p.step || ''}  ${p.gid}  ${p.decision ? '→ ' + p.decision : ''}`));
+    const phase = String(p.phase || '').toLowerCase();
+    addRow('tx', el('span', `tag t-${phase}`, phase.toUpperCase()), el('strong', null, p.step || ''),
+           el('span', 'muted mono grow', p.gid), el('span', 'muted', p.decision || ''));
   }
+  if (layer !== 'tx' && kind !== 'progress') refreshSoon();
   logLine(`${e.type}  ${e.run_id ? e.run_id.slice(0, 8) : ''}  ${p.step || ''} ${p.status || ''}`);
 }
 
 function handleAlert(e) {
-  const a = document.getElementById('alerts');
-  if (a.classList.contains('muted')) { a.textContent = ''; a.classList.remove('muted'); }
   const p = e.payload;
-  a.prepend(el('div', null, `⚠ ${e.type}: ${p.departamento} — ${p.eess_criticos} EESS críticos ${p.periodo ? '(' + p.periodo + ')' : ''}`));
+  addRow('alerts', el('span', 'tag t-failed', 'ALERTA'),
+         el('span', 'grow', `${p.departamento}: ${p.eess_criticos} establecimientos críticos ${p.periodo ? '(' + p.periodo + ')' : ''}`));
 }
 
 function renderStats(s) {
-  const root = document.getElementById('stats'); root.textContent = '';
-  root.appendChild(el('span', 'muted', 'eventos totales')); root.appendChild(el('span', null, s.total));
-  for (const [k, v] of Object.entries(s.porCapa)) { root.appendChild(el('span', 'muted', k)); root.appendChild(el('span', null, v)); }
+  const root = $('stats'); root.textContent = '';
+  root.append(el('span', 'muted', 'eventos totales'), el('strong', null, s.total));
+  for (const [k, v] of Object.entries(s.porCapa)) root.append(el('span', 'muted', k), el('span', null, v));
 }
 
 // ── Seguridad OIDC (solo si el gateway corre con AUTH_ENABLED=true) ──────────
@@ -185,22 +326,22 @@ let authConfig = { auth: false };
 
 async function loadAuthConfig() {
   try { authConfig = await (await fetch('/ws-demo/config')).json(); } catch (_) { /* sin auth */ }
-  document.getElementById('login').hidden = !authConfig.auth || !!token;
-  if (authConfig.auth && token) document.getElementById('who').textContent = 'sesión iniciada';
+  $('login').hidden = !authConfig.auth || !!token;
+  if (authConfig.auth && token) $('who').textContent = 'sesión iniciada';
 }
 
-document.getElementById('login').onsubmit = async (ev) => {
+$('login').onsubmit = async (ev) => {
   ev.preventDefault();
   const body = new URLSearchParams({ grant_type: 'password', client_id: authConfig.client_id,
-    username: document.getElementById('user').value, password: document.getElementById('pass').value });
+    username: $('user').value, password: $('pass').value });
   try {
     const r = await fetch(`${authConfig.issuer}/protocol/openid-connect/token`, { method: 'POST', body });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error_description || r.status);
     token = data.access_token;
     try { sessionStorage.setItem('minsa.token', token); } catch (_) { /* solo en memoria */ }
-    document.getElementById('login').hidden = true;
-    document.getElementById('who').textContent = `sesión: ${document.getElementById('user').value}`;
+    $('login').hidden = true;
+    $('who').textContent = `sesión: ${$('user').value}`;
     logLine('token OIDC obtenido; reconectando el WebSocket autenticado');
     connect();
   } catch (err) { logLine(`error de inicio de sesión: ${err.message}`); }
@@ -215,7 +356,7 @@ function connect() {
   const query = token ? `?token=${encodeURIComponent(token)}` : '';
   const sock = new WebSocket(`${proto}://${location.host}/ws${query}`);
   ws = sock;
-  const badge = document.getElementById('conn');
+  const badge = $('conn');
   sock.onopen = () => { badge.lastChild.textContent = 'conectado'; badge.firstChild.style.background = 'var(--ok)'; };
   sock.onclose = (ev) => {
     if (sock !== ws) return;                          // reemplazado por una conexión nueva
@@ -224,8 +365,8 @@ function connect() {
       token = null;
       try { sessionStorage.removeItem('minsa.token'); } catch (_) { /* nada */ }
       badge.lastChild.textContent = 'requiere sesión';
-      document.getElementById('login').hidden = false;
-      document.getElementById('who').textContent = '';
+      $('login').hidden = false;
+      $('who').textContent = '';
       return;
     }
     badge.lastChild.textContent = 'reconectando…';
@@ -242,20 +383,20 @@ function connect() {
 
 function pedirSesion(motivo) {
   logLine(motivo);
-  document.getElementById('login').hidden = false;
-  document.getElementById('user').focus();
+  $('login').hidden = false;
+  $('user').focus();
 }
 
-document.getElementById('run').onclick = async () => {
+$('run').onclick = async () => {
   if (authConfig.auth && !token) return pedirSesion('Inicia sesión para lanzar corridas (rol operador).');
-  const body = { with_ml: document.getElementById('withMl').checked, fail_point: document.getElementById('failPoint').value || null };
+  const body = { with_ml: $('withMl').checked, fail_point: $('failPoint').value || null };
   try {
     const r = await fetch(`${API}/api/v1/pipeline/runs`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(body) });
     const data = await r.json();
     if (r.status === 401) {                                   // token vencido o inválido
       token = null;
       try { sessionStorage.removeItem('minsa.token'); } catch (_) { /* nada */ }
-      document.getElementById('who').textContent = '';
+      $('who').textContent = '';
       return pedirSesion(`401: ${data.detail}. Vuelve a iniciar sesión.`);
     }
     if (r.status === 403) return logLine(`403: ${data.detail} (inicia sesión con un usuario operador).`);
@@ -264,7 +405,11 @@ document.getElementById('run').onclick = async () => {
 };
 
 renderLayers();
-loadAuthConfig().then(connect);
+loadAuthConfig().then(async () => {
+  const runs = await loadHistory();
+  if (runs.length) await loadRun(runs[0].run_id);
+  connect();
+});
 </script>
 </body>
 </html>
