@@ -36,6 +36,7 @@ module "lambda" {
 
 module "api_gateway" {
   source               = "./modules/api_gateway"
+  alert_jwt            = var.mobile_alert_jwt
   lambda_invoke_arn    = module.lambda.mobile_api_invoke_arn
   lambda_function_name = module.lambda.mobile_api_function_name
 }

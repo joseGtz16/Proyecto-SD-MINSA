@@ -68,6 +68,8 @@ def select_files():
         sys.exit(1)
 
     periodos_env = os.getenv("DIGEMID_PERIODOS", "").strip()
+    if periodos_env.lower() in ("all", "*", "todos"):
+        return keys
     if periodos_env:
         wanted = {p.strip() for p in periodos_env.split(",")}
         sel = [k for k in keys if parse_key(k)[1] in wanted]

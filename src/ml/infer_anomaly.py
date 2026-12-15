@@ -15,7 +15,7 @@ import os
 
 
 from _ml_common import BUCKET, download_silver_parquet, jlog, load_model_from_s3, s3
-from train_anomaly_model import SILVER_KEY, build_encoders, prepare_features
+from train_anomaly_model import SILVER_KEY, prepare_features
 
 MODEL_PREFIX = "models/rcf/"
 OUT_PREFIX = "gold/ml/predictions/rcf/"
@@ -80,12 +80,8 @@ def main() -> dict:
     model = load_model_from_s3(BUCKET, model_key)
 
     df = download_silver_parquet(SILVER_KEY, "/tmp/rcf_infer.parquet")
-    try:
-        encoders = _load_encoders()
-    except (OSError, ValueError):
-        jlog("encoders.json no encontrado — regenerando determinista",
-             source="ML-RCF-INFER", level="WARNING")
-        encoders = build_encoders(df)
+    # Los modelos anteriores guardaban sus codificadores por separado.
+    encoders = model.minsa_encoders_ if hasattr(model, "minsa_encoders_") else _load_encoders()
     feats = prepare_features(df, encoders)
 
     # Claves de negocio directamente desde Silver
@@ -94,7 +90,7 @@ def main() -> dict:
     keys["departamento"] = df["departamento"].astype(str).fillna("DESCONOCIDO")
     keys["establecimiento"] = df["establecimiento"].astype(str).fillna("DESCONOCIDO")
 
-    umbral = _umbral()
+    umbral = model.umbral_decision_ if hasattr(model, "umbral_decision_") else _umbral()
     anomaly_score = -1 * model.decision_function(feats)
     es_anomalia = anomaly_score > umbral
 

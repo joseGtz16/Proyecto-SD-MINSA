@@ -2,7 +2,16 @@
 
 ## Operación del entorno de pruebas ya desplegado
 
-Conserva el perfil de AWS CLI, el archivo local `.env`, la clave privada de usuario `.ssh/minsa-keypair` y el estado de bootstrap. Para consultar las direcciones ejecuta `python scripts/aws_deploy.py outputs`. Para actualizar los ZIP desde Windows usa `python scripts/build_aws.py`. El despliegue de EC2 recibió una copia del código sin el historial Git. El flujo de GitHub que ejecuta git pull requiere preparar un clon antes de usarlo.
+Conserva el perfil de AWS CLI, el archivo local `.env`, la clave privada de usuario `.ssh/minsa-keypair` y el estado de bootstrap. Para consultar las direcciones ejecuta `python scripts/aws_deploy.py outputs`. Para actualizar los ZIP desde Windows usa `python scripts/build_aws.py`.
+
+GitHub Actions usa OIDC y SSM para actualizar Airflow. El script consulta las etiquetas de Compose del servicio `airflow-scheduler`, incluso si está detenido. Si no hay contenedores de ese servicio, busca la instalación en `~/minsa-anemia-data-pipeline`. Deben existir `compose.yaml`, `dags/minsa_bronze_dag.py` y el archivo `.env` del servidor. Si falta el historial Git, el script lo inicializa y descarga el commit solicitado desde el repositorio del workflow. Guarda cualquier cambio local antes de desplegar porque el checkout reemplaza archivos versionados.
+
+Para verificar el directorio y el proyecto en EC2 sin mostrar secretos, ejecuta
+
+```bash
+docker ps -a --filter label=com.docker.compose.service=airflow-scheduler \
+  --format '{{.Label "com.docker.compose.project.working_dir"}}|{{.Label "com.docker.compose.project"}}'
+```
 
 El entorno usa `CREATE_MOBILE_NAT=true` y subred privada administrada por Terraform. Mantén ese ajuste también en la variable CREATE_MOBILE_NAT de GitHub si habilitas despliegues automáticos. El NAT sigue facturando aunque EC2 esté detenida. El grupo de Airflow permite los puertos 22, 80 y 443 desde SSH_ALLOWED_CIDR. Si cambia tu IP revisa ese valor y el plan antes de aplicar. La API móvil está expuesta sin autenticación. Usa únicamente datos de prueba.
 

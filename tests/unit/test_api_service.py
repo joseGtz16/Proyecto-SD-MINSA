@@ -163,3 +163,10 @@ def test_el_hueco_de_concurrencia_se_libera_incluso_si_el_rpc_falla(client, api,
     rpc.resultado = TimeoutError("lento")
     assert client.get("/api/v1/simular?departamento=PUNO").status_code == 504
     assert api._RPC_SLOTS.acquire(blocking=False), "el semaforo debe liberarse en el finally"
+
+
+def test_correo_aws_bloqueado_sin_oidc(api, client, monkeypatch):
+    monkeypatch.setattr(api, "DEPLOY_TARGET", "aws")
+    monkeypatch.setenv("AUTH_ENABLED", "false")
+    monkeypatch.setattr(api, "_simular", lambda body: pytest.fail("No debe ejecutar RPC"))
+    assert client.post("/api/v1/simular/alerta", json={"departamento": "PUNO"}).status_code == 403

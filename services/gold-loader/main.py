@@ -9,8 +9,8 @@ Cada carga Gold (src/03_gold/load_*.py, sin cambios de lógica) se ejecuta en 3 
 
 El lock reemplaza la ejecución secuencial forzada del DAG original
 (dags/minsa_gold_dag.py): ahora la exclusión mutua la garantiza Redis aunque haya
-N réplicas del gold-loader. gold.star hace TRUNCATE de dimensiones, por eso retiene
-el lock durante toda su carga; los demás lo liberan tras sus dimensiones.
+N réplicas del gold-loader. gold.star retiene el lock durante toda su carga.
+Los demás en PostgreSQL lo liberan tras actualizar dimensiones.
 
 La 2PC hace que "hechos cargados" y "paso marcado como completado + evento
 gold.loaded publicado" sean atómicos entre dos servidores PostgreSQL distintos.

@@ -135,3 +135,69 @@ def test_el_log_no_registra_los_valores_de_la_consulta(h, monkeypatch, capsys):
     _llamar(h, "GET /simular", qs={"departamento": "VALOR-SENSIBLE-123"})
     salida = capsys.readouterr().out
     assert "VALOR-SENSIBLE-123" not in salida and "qs_keys" in salida
+
+
+def test_sin_tiempo_para_ia_preserva_simulacion(h, monkeypatch):
+    def query(sql, params):
+        assert "MAX(t2.fecha)" in sql
+        return [dict(meses_cobertura=2, departamento="PUNO", codigo_renipress="7", establecimiento="E")]
+
+    monkeypatch.setattr(h, "_query", query)
+    monkeypatch.setattr(h, "gemini_recomendar", lambda *a, **kw: pytest.fail("Sin tiempo para IA"))
+    resultado = h.simular("PUNO", 50, 0, deadline=0)
+    assert resultado["eess_criticos"] == 1
+    assert "sin IA" in resultado["recomendacion_gemini"]
+
+
+def test_gemini_no_expone_clave(h, monkeypatch):
+    monkeypatch.setattr(h, "_gemini_key", lambda: "clave-de-prueba")
+
+    def fallo(req, timeout):
+        assert "clave-de-prueba" not in req.full_url
+        assert req.get_header("X-goog-api-key") == "clave-de-prueba"
+        raise TimeoutError("clave-de-prueba")
+
+    monkeypatch.setattr(h.urllib.request, "urlopen", fallo)
+    texto = h.gemini_recomendar(dict(departamento="PUNO", reduccion_stock=1, incremento_anemia=2), [])
+    assert "clave-de-prueba" not in texto
+
+
+def test_simulacion_no_disponible(h, monkeypatch):
+    def sin_conexion(*args):
+        raise h.DatabaseUnavailable
+
+    monkeypatch.setattr(h, "_query", sin_conexion)
+    assert _llamar(h, "GET /simular", qs={"departamento": "PUNO"})[0] == 503
+
+
+def test_alerta_con_cobertura_nula(h, monkeypatch):
+    rows = iter([
+        [dict(n_alertas=1, n_eess=1, n_anomalias=0)],
+        [dict(codigo_renipress="7")],
+        [dict(codigo_renipress="7", departamento="PUNO", establecimiento="E", periodo="202602",
+              codigo_med="1", nombre_med="M", categoria_med="A", riesgo_pred=0.9, meses_cobertura_pred=None)],
+        [],
+    ])
+    monkeypatch.setattr(h, "_cols_pred_cobertura", lambda: {"riesgo_pred", "nombre_med"})
+    monkeypatch.setattr(h, "_query", lambda *args: next(rows))
+    alerta = h.get_alertas()["establecimientos"][0]
+    assert alerta["meses_cobertura_min"] is None
+    assert alerta["riesgo_max"] == 0.9
+
+
+def test_correo_sin_identidad_no_ejecuta_simulacion(h, monkeypatch):
+    monkeypatch.setattr(h, "simular", lambda *args: pytest.fail("Solicitud anónima"))
+    evento = _evento("POST /simular/alerta", body={"departamento": "PUNO", "sub": "usuario"})
+    evento["headers"] = {"authorization": "Bearer no-validado"}
+    assert h.lambda_handler(evento, None)["statusCode"] == 401
+
+
+@pytest.mark.parametrize("identity", [{"jwt": {"claims": {"sub": "operador"}}}, {"iam": {"userArn": "rol"}}])
+def test_correo_con_identidad_del_gateway(h, monkeypatch, identity):
+    monkeypatch.setattr(h, "simular", lambda *args: {"eess_criticos": 1})
+    monkeypatch.setattr(h, "enviar_alerta_email", lambda result: {"email_enviado": True})
+    evento = _evento("POST /simular/alerta", body={"departamento": "PUNO"})
+    evento["requestContext"] = {"authorizer": identity}
+    response = h.lambda_handler(evento, None)
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"])["alerta"]["email_enviado"]

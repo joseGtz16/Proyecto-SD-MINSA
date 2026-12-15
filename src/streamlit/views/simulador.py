@@ -16,22 +16,22 @@ from lib.simulador import simular_escenario
 
 
 def _resumen_predicciones() -> str:
-    """Resumen corto de resultados_ml para dar contexto a Gemini."""
+    """Contexto nacional de la corrida, independiente del escenario local."""
     partes = []
     try:
         cob = rs.cobertura_pred_por_departamento()
         if not cob.empty:
             peor = cob.iloc[0]
-            partes.append(
-                f"- Regresión DIGEMID: cobertura promedio nacional "
-                f"{cob['meses_cobertura_prom'].astype(float).mean():.1f} meses; peor "
-                f"departamento {peor['departamento']} "
-                f"({float(peor['meses_cobertura_prom']):.1f} meses).")
-        anom = rs.anomalias_stock()
-        partes.append(f"- RCF: {len(anom)} anomalías de stock activas "
-                      f"(score > {rs.ANOMALY_THRESHOLD}).")
-    except Exception:  # noqa: BLE001 — sin predicciones aún
-        partes.append("- (Sin predicciones ML cargadas todavía.)")
+            if "riesgo_prom" in cob and cob["riesgo_prom"].notna().any():
+                peor = cob.loc[cob["riesgo_prom"].idxmax()]
+                partes.append(f"- DIGEMID nacional: {int(cob['n_en_riesgo'].sum())} alertas. "
+                              f"Mayor riesgo medio en {peor['departamento']} ({peor['riesgo_prom']:.1%}).")
+            elif "meses_cobertura_prom" in cob:
+                partes.append(f"- Menor cobertura media en {peor['departamento']} "
+                              f"({peor['meses_cobertura_prom']:.1f} meses).")
+        partes.append(f"- Isolation Forest: {rs.total_anomalias()} anomalías de stock en la corrida.")
+    except rs.ErrorConsulta:
+        partes.append("- No se pudo consultar el contexto ML completo.")
     return "\n".join(partes)
 
 
@@ -55,6 +55,10 @@ def render():
         activar = st.button("▶️ Activar simulación", type="primary",
                             width="stretch")
 
+    parametros = {"ambito": ambito, "reduccion": reduccion, "incremento": incremento}
+    if st.session_state.get("sim_meta") != parametros or activar:
+        st.session_state.pop("sim", None)
+        st.session_state.pop("gemini_respuesta", None)
     if activar:
         base = rs.stock_base_simulador(ambito)
         if base.empty:
@@ -70,17 +74,14 @@ def render():
         with st.spinner("Simulando heurística local..."):
             severa = rs.casos_severa_por_departamento()
         if ambito != "(todos)" and not severa.empty:
-            mask = severa["departamento"].str.upper().str.contains(
-                ambito.upper(), na=False)
+            mask = severa["departamento"].str.upper().eq(ambito.upper())
             casos_actual = float(severa.loc[mask, "casos_severa"].sum())
         else:
             casos_actual = float(severa["casos_severa"].sum()) if not severa.empty else 0.0
 
         st.session_state["sim"] = simular_escenario(base, casos_actual,
                                                     reduccion, incremento)
-        st.session_state["sim_meta"] = {"ambito": ambito, "reduccion": reduccion,
-                                        "incremento": incremento}
-        st.session_state.pop("gemini_respuesta", None)
+        st.session_state["sim_meta"] = parametros
 
     sim = st.session_state.get("sim")
     if not sim:
@@ -93,6 +94,7 @@ def render():
 
     with col_res:
         st.subheader("Impacto del escenario")
+        st.caption("Stock del último mes disponible y casos severos acumulados del histórico.")
         k1, k2, k3 = st.columns(3)
         k1.metric("EESSs evaluados", f"{sim['eess_evaluados']:,}")
         k2.metric("En zona crítica", f"{sim['eess_criticos']:,}",

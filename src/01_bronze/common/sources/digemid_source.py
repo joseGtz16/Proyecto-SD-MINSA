@@ -36,6 +36,7 @@ from config import (
     SAMPLE_MODE, SAMPLE_DIGEMID_MONTHS, SAMPLE_DIGEMID_REGIONS,
 )
 from storage.s3_client import upload_bytes, key_exists
+from utils.archive import MAX_DOWNLOAD, validate_archive
 from utils.logger import StructuredLogger
 
 logger = StructuredLogger("DigemidSource")
@@ -115,13 +116,22 @@ def _generate_pending_months(already_ingested: Set[str]) -> List[Tuple[int, int,
     return pending
 
 
-def _get(url):
+class DigemidRateLimit(RuntimeError):
+    """La fuente pidió detener la corrida hasta un nuevo intento manual."""
+
+
+def _get(url, *, stream=False):
     # Separar peticiones. Un 429 termina el lote sin reintentar en caliente.
     time.sleep(7)
-    response = requests.get(url, headers=HEADERS, timeout=(6, 55))
+    response = requests.get(url, headers=HEADERS, timeout=(6, 55), stream=stream)
     if response.status_code == 429:
         logger.warning("DIGEMID limita solicitudes", retry_after=response.headers.get("Retry-After"))
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except requests.HTTPError:
+        if response.raw is not None:
+            response.close()
+        raise
     return response
 
 
@@ -177,13 +187,17 @@ def _scrape_excel_links(page_url: str) -> List[Dict[str, str]]:
 def _download_excel(url: str, region: str) -> bytes:
     """Descarga el Excel de una región específica."""
     logger.info("Descargando Excel", region=region, url=url)
-    resp = _get(url)
-    size_mb = round(len(resp.content) / 1_048_576, 2)
-    logger.info("Excel descargado", region=region, size_mb=size_mb)
-    with zipfile.ZipFile(BytesIO(resp.content)) as book:
+    buffer = BytesIO()
+    with _get(url, stream=True) as resp:
+        for chunk in resp.iter_content(chunk_size=1024 * 1024):
+            if buffer.tell() + len(chunk) > MAX_DOWNLOAD:
+                raise ValueError("El XLSX supera el límite de descarga")
+            buffer.write(chunk)
+    with zipfile.ZipFile(buffer) as book:
+        validate_archive(book)
         if "xl/workbook.xml" not in book.namelist():
-            raise ValueError("DIGEMID no entrego un XLSX")
-    return resp.content
+            raise ValueError("DIGEMID no entregó un XLSX")
+    return buffer.getvalue()
 
 
 def _ingest_month(
@@ -249,6 +263,7 @@ def _ingest_month(
             uploaded.append({
                 "region":  region,
                 "s3_uri":  uri,
+                "key": s3_key,
                 "size_mb": round(len(excel_bytes) / 1_048_576, 2),
             })
             logger.info("Subido a S3", region=region, s3_key=s3_key)
@@ -279,6 +294,7 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     # ── Recuperar meses ya ingestados desde el estado ──
     digemid_state    = state.get("digemid", {})
     already_ingested: Set[str] = set(digemid_state.get("ingested_months", []))
+    files_by_month = dict(digemid_state.get("files_by_month", {}))
 
     logger.info(
         f"Meses ya ingestados: {len(already_ingested)}",
@@ -317,6 +333,8 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         try:
             uploaded, errors = _ingest_month(year, month, page_url, ingestion_ts)
         except requests.RequestException as exc:
+            if exc.response is not None and exc.response.status_code == 429 and not months_ingested:
+                raise DigemidRateLimit("DIGEMID 429. Detener el lote y respetar Retry-After.") from exc
             all_errors.append({"year_month": year_month, "error": str(exc)})
             months_failed.append(year_month)
             break
@@ -325,6 +343,7 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
             months_failed.append(year_month)
             all_errors.extend(errors or [{"year_month": year_month, "error": "Sin Excel validos"}])
             break
+        files_by_month[year_month] = sorted({item["key"] for item in uploaded})
         months_ingested.append(year_month)
         already_ingested.add(year_month)
 
@@ -333,6 +352,7 @@ def run(state: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
 
     state_patch = {
         "ingested_months": sorted(already_ingested),
+        "files_by_month": files_by_month,
         "last_ingested": ingestion_ts,
     }
     return {

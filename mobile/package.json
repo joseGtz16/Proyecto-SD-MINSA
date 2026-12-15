@@ -17,6 +17,7 @@
     "axios": "^1.7.2",
     "babel-preset-expo": "~58.0.0",
     "expo": "~58.1.0",
+    "expo-build-properties": "~58.0.12",
     "expo-device": "~58.0.5",
     "expo-notifications": "~58.1.10",
     "expo-splash-screen": "~58.0.15",

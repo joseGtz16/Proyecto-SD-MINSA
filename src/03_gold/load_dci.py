@@ -19,7 +19,7 @@ S3 = boto3.client("s3", region_name=os.getenv("AWS_DEFAULT_REGION", "us-east-1")
 DCI_KEY = "silver/sien_his/evaluaciones_dci.parquet"
 RENI_KEY = "silver/renipress/establecimientos.parquet"
 
-from gold_common import get_db_config, jlog
+from gold_common import actualizar_coordenadas, cargar_en_transaccion, get_db_config, jlog
 DB = get_db_config()
 MESES = {1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril", 5: "Mayo", 6: "Junio",
          7: "Julio", 8: "Agosto", 9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"}
@@ -88,6 +88,7 @@ def stage_dimensions(cur, data):
         LEFT JOIN dim_establecimiento d ON t.codigo_renipress = d.codigo_renipress
         WHERE d.codigo_renipress IS NULL;
     """)
+    actualizar_coordenadas(cur)
     cur.execute("DROP TABLE tmp_est;")
 
     # 3) dim_tiempo
@@ -160,7 +161,7 @@ def stage_facts(cur, data):
         f[c] = f[c].astype(int)
     f = f.astype(object).where(pd.notnull(f), None)
 
-    cur.execute("TRUNCATE TABLE hecho_evaluacion_dci;")
+    cur.execute("DELETE FROM hecho_evaluacion_dci;")
     execute_values(cur,
         "INSERT INTO hecho_evaluacion_dci "
         "(id_tiempo,id_establecimiento,id_geografia,id_paciente,dx_te,edad_meses,"
@@ -168,6 +169,8 @@ def stage_facts(cur, data):
         " recibio_suplemento,recibio_consejeria,tiene_sis,tiene_juntos,tiene_qaliwarma)"
         " VALUES %s", list(f.itertuples(index=False, name=None)), page_size=10000)
     log(f"Hechos insertados: {len(f):,} (descartados {antes - len(f)} sin clave)")
+    if not len(f):
+        raise ValueError("Carga sin hechos. Se revierte la reposición para conservar la versión anterior.")
     return len(f)
 
 def summarize(cur):
@@ -177,17 +180,7 @@ def summarize(cur):
 def main():
     data = extract()
     conn = psycopg2.connect(**DB)
-    conn.autocommit = False
-    cur = conn.cursor()
-    log(f"Conectado a {DB['dbname']}@{DB['host']}")
-
-    stage_dimensions(cur, data)
-    conn.commit()
-    stage_facts(cur, data)
-    conn.commit()
-    summarize(cur)
-    cur.close()
-    conn.close()
+    cargar_en_transaccion(conn, data, stage_dimensions, stage_facts, summarize)
     log("Capa Gold (DCI) cargada con éxito.")
 
 if __name__ == "__main__":

@@ -19,8 +19,21 @@ if (!API_URL) {
 
 const client = axios.create({
   baseURL: API_URL,
-  timeout: 30000, // Redshift Serverless puede tardar unos segundos en reanudarse
+  timeout: 35000, // Margen para recibir la respuesta de API Gateway.
   headers: { 'Content-Type': 'application/json' },
+});
+
+// Redshift puede estar reanudándose en la primera lectura de cualquier pantalla.
+// Un solo reintento por GET. Repetir el POST podría duplicar el correo.
+client.interceptors.response.use(undefined, async (error: unknown) => {
+  if (!axios.isAxiosError(error) || error.config?.method !== 'get') throw error;
+  const config = error.config as typeof error.config & { reintentado?: boolean };
+  const transitorio = ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? '') ||
+    [502, 503, 504].includes(error.response?.status ?? 0);
+  if (!transitorio || config.reintentado) throw error;
+  config.reintentado = true;
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  return client.request(config);
 });
 
 export async function getPeriodos(): Promise<{ periodos: string[] }> {
@@ -66,12 +79,16 @@ export async function simular(
 export async function simularConAlerta(
   departamento: string,
   reduccionStock: number,
-  incrementoAnemia: number
+  incrementoAnemia: number,
+  accessToken?: string
 ): Promise<SimulacionResponse> {
+  if (accessToken && !API_URL.startsWith('https://')) {
+    throw new Error('Para enviar un token se requiere una API HTTPS.');
+  }
   const { data } = await client.post<SimulacionResponse>('/simular/alerta', {
     departamento,
     reduccion_stock: reduccionStock,
     incremento_anemia: incrementoAnemia,
-  });
+  }, accessToken ? { headers: { Authorization: 'Bearer ' + accessToken } } : undefined);
   return data;
 }

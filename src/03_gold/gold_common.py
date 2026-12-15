@@ -81,3 +81,28 @@ def get_db_config() -> Dict[str, str]:
         password=pick("REDSHIFT_PASSWORD", "RDS_PASSWORD", "DW_PASSWORD", default="airflow"),
         sslmode=os.getenv("DW_SSLMODE", "require"),
     )
+
+
+def cargar_en_transaccion(conn, data, dimensiones, hechos, resumen):
+    """En Redshift DELETE y la reposición deben confirmarse juntos."""
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                dimensiones(cur, data)
+                hechos(cur, data)
+                resumen(cur)
+    finally:
+        conn.close()
+
+
+def actualizar_coordenadas(cur):
+    # Recuperar coordenadas cuando el EESS ya existía antes del corte RENIPRESS.
+    cur.execute("""
+        UPDATE dim_establecimiento
+        SET latitud = t.latitud, longitud = t.longitud
+        FROM tmp_est t
+        WHERE dim_establecimiento.codigo_renipress = t.codigo_renipress
+          AND t.latitud IS NOT NULL AND t.longitud IS NOT NULL
+          AND (dim_establecimiento.latitud IS NULL OR dim_establecimiento.longitud IS NULL
+               OR dim_establecimiento.latitud <> t.latitud OR dim_establecimiento.longitud <> t.longitud)
+    """)

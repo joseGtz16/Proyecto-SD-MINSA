@@ -118,7 +118,7 @@ def main(args):
     # Se inyectan outliers construidos a propósito (stock/consumo extremos) y se
     # mide cuántos detecta. Eso sí es un número.
     rng = np.random.default_rng(42)
-    n_sint = max(50, len(feats) // 200)
+    n_sint = min(len(feats), max(50, len(feats) // 200))
     sinteticas = feats.sample(n_sint, random_state=42).copy()
     for col in ["stock_total", "consumo_total", "cpa"]:
         if col in sinteticas.columns:
@@ -131,6 +131,9 @@ def main(args):
          interpretacion=("detecta bien los outliers extremos" if recall_sintetico >= 0.8
                          else "AVISO: se le escapan outliers evidentes, revisar features"))
 
+    # El artefacto conserva la decisión de su propia corrida aunque cambie latest_metrics.
+    model.umbral_decision_ = umbral
+    model.minsa_encoders_ = encoders
     local_model = "/tmp/modelo.pkl"
     joblib.dump(model, local_model)
 

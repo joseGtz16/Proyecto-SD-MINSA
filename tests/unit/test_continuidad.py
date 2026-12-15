@@ -35,11 +35,12 @@ def test_429_corta_lote_sin_reintentar(modules, monkeypatch):
 def test_conserva_solo_periodos_completos(modules, monkeypatch):
     dig, _ = modules
     monkeypatch.setenv("DIGEMID_MONTHS_PER_RUN", "2")
-    fetch = Mock(side_effect=[([{}], []), ([{}], [{"error": "incompleto"}])])
+    fetch = Mock(side_effect=[([{"key": "PUNO_202401.xlsx"}], []), ([{}], [{"error": "incompleto"}])])
     monkeypatch.setattr(dig, "_ingest_month", fetch)
     result, patch = dig.run({})
     assert result["status"] == "partial"
     assert patch["ingested_months"] == ["202401"]
+    assert patch["files_by_month"] == {"202401": ["PUNO_202401.xlsx"]}
     assert dig._generate_pending_months(set(patch["ingested_months"]))[0][:2] == (2024, 2)
 
 
@@ -111,3 +112,39 @@ def test_conciliacion_y_nulos(modules):
     df.loc[0, "desabastecido"] = None
     with pytest.raises(ValueError):
         aggregate("digemid", df)
+
+
+def test_gate_rechaza_suites_no_evaluables(modules):
+    silver = import_module("silver_common")
+    with pytest.raises(ValueError, match="sin expectativas"):
+        silver._enforce([], 1, "prueba")
+    with pytest.raises(ValueError, match="inventada"):
+        silver._fallback_validation("prueba", pd.DataFrame(), [
+            {"expectation_type": "inventada"}], 0.5)
+
+
+def test_archivo_excesivo_o_ruta_invalida(modules):
+    from zipfile import ZipInfo
+    from utils.archive import validate_archive
+    archivo = Mock()
+    entrada = ZipInfo("Hb/uno.csv")
+    archivo.infolist.return_value = [entrada]
+    validate_archive(archivo)
+    entrada.file_size = 2**31
+    with pytest.raises(ValueError):
+        validate_archive(archivo)
+    archivo.infolist.return_value = [ZipInfo("../fuera")]
+    with pytest.raises(ValueError):
+        validate_archive(archivo)
+
+
+def test_manifest_digemid_excluye_sobrantes_y_detecta_faltantes(modules):
+    import json
+    silver = import_module("silver_common")
+    s3 = Mock()
+    state = dict(ingested_months=["202401"], files_by_month={"202401": ["PUNO_202401.xlsx"]})
+    s3.get_object.side_effect = lambda **kw: {"Body": io.BytesIO(json.dumps(state).encode())}
+    keys = ["PUNO_202401.xlsx", "OTRO_202401.xlsx"]
+    assert silver.completed_digemid_keys(s3, "test", keys) == keys[:1]
+    with pytest.raises(ValueError, match="incompleto"):
+        silver.completed_digemid_keys(s3, "test", keys[1:])

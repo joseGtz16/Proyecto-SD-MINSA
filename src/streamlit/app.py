@@ -20,6 +20,7 @@ st.set_page_config(page_title="MINSA — Plataforma de Datos",
 from styles import inject_minsa_styles
 inject_minsa_styles()
 
+from lib.redshift import ErrorConsulta  # noqa: E402
 from views import dashboard, pipeline, predicciones, simulador, stock  # noqa: E402
 # ── Sidebar: branding + recarga manual obligatoria ────────────────────────────
 with st.sidebar:
@@ -35,6 +36,8 @@ with st.sidebar:
     if st.button("🔄 Actualizar datos", width="stretch",
                  help="Limpia el caché (TTL 1h) y vuelve a consultar Redshift"):
         st.cache_data.clear()
+        for key in ("sim", "sim_meta", "gemini_respuesta", "informe_predicciones"):
+            st.session_state.pop(key, None)
         st.rerun()
     st.caption("Los datos se cachean 1 hora para mantener Redshift Serverless "
                "pausado (cargas batch poco frecuentes).")
@@ -52,4 +55,7 @@ pages = [
     st.Page(pipeline.render, title="Pipeline distribuido", icon="🛰️",
             url_path="pipeline"),
 ]
-st.navigation(pages).run()
+try:
+    st.navigation(pages).run()
+except ErrorConsulta as exc:
+    st.error(str(exc))

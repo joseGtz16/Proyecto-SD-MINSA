@@ -37,6 +37,7 @@ def ingest(source: str) -> dict:
     """Plomería idéntica a lambdas/<fuente>/handler.py (state -> run -> state -> auditoría)."""
     from audit.audit_logger import save_run_report
     from storage.s3_client import read_state, write_state
+    from sources.digemid_source import DigemidRateLimit
 
     module = importlib.import_module(SOURCE_MODULES[source])
     execution_id = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
@@ -47,11 +48,17 @@ def ingest(source: str) -> dict:
         status = result.get("status", "unknown")
         if patch:
             write_state(source, {**source_state, **patch})
+    except DigemidRateLimit as exc:
+        result, status = {"source": source, "status": "error", "error": str(exc), "http_status": 429}, "error"
     except Exception as exc:  # noqa: BLE001
         result, status = {"source": source, "status": "error", "error": str(exc)}, "error"
     end = datetime.utcnow()
     audit_key = save_run_report(execution_id=execution_id, pipeline_name=f"bronze_{source}",
                                 start_time=start, end_time=end, status=status, results=[result])
+    if result.get("http_status") == 429:
+        raise PermanentError(result["error"])
+    if status == "partial":
+        raise PermanentError(f"Ingesta parcial de {source}. Revisar {audit_key} antes de reintentar.")
     if status == "error":
         raise RuntimeError(f"Ingesta {source} falló: {result.get('error')}")
     return {"status": status, "audit_key": audit_key,

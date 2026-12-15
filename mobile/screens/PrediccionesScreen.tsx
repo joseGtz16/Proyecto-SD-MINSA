@@ -1,6 +1,6 @@
 import { Picker } from '@react-native-picker/picker';
 import Constants from 'expo-constants';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import { ActivityIndicator, Card, SegmentedButtons, Switch, Text } from 'react-native-paper';
@@ -13,7 +13,8 @@ type Tab = 'anemia' | 'digemid' | 'anomalias';
 // app.config.js lo pone en true solo si GOOGLE_MAPS_API_KEY está definida. Sin
 // key, un <MapView> en el APK se pinta GRIS y sin explicación; mejor decirlo.
 const MAPA_DISPONIBLE: boolean =
-  Constants.expoConfig?.extra?.googleMapsConfigurado ?? false;
+  Constants.executionEnvironment === 'storeClient' ||
+  Boolean(Constants.expoConfig?.extra?.googleMapsConfigurado);
 
 export default function PrediccionesScreen() {
   const [tab, setTab] = useState<Tab>('anemia');
@@ -45,17 +46,21 @@ export default function PrediccionesScreen() {
     }
   };
 
+  const solicitud = useRef(0);
   const cargar = useCallback(async (t: Tab, reg: string, per: string) => {
+    const id = ++solicitud.current;
+    setItems([]);
     setLoading(true);
     setError(null);
     try {
       const res = await getPredicciones(t, reg, per);
-      setItems(res.predicciones);
+      if (id === solicitud.current) setItems(res.predicciones);
     } catch (e: any) {
+      if (id !== solicitud.current) return;
       setError(e?.message ?? 'Error consultando predicciones');
       setItems([]);
     } finally {
-      setLoading(false);
+      if (id === solicitud.current) setLoading(false);
     }
   }, []);
 
@@ -72,7 +77,7 @@ export default function PrediccionesScreen() {
     let body = '';
     if (tab === 'anemia') {
       title = 'Objetivo: Estimar riesgo de anemia antes de la prueba de hemoglobina.';
-      body = 'Recomendación: Tamizar primero a los pacientes en Alto riesgo (lift 2.8x sobre el azar).';
+      body = 'Recomendación: Tamizar primero a los pacientes en Alto riesgo.';
     } else if (tab === 'digemid') {
       title = 'Objetivo: Anticipar el riesgo de desabastecimiento del próximo mes.';
       body = 'Recomendación: Reponer antes en los establecimientos con mayor % de riesgo.';
@@ -163,7 +168,17 @@ export default function PrediccionesScreen() {
     );
   };
 
-  const mapMarkers = items.filter((it) => it.latitud && it.longitud);
+  // La API entrega primero el mayor riesgo. Mostrar un marcador por EESS.
+  const vistos = new Set<string>();
+  const mapMarkers = items.filter(it => {
+    const lat = Number(it.latitud), lon = Number(it.longitud);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) ||
+        lat < -19 || lat > 1 || lon < -82 || lon > -68) return false;
+    const id = it.codigo_renipress || [lat, lon].join(',');
+    if (vistos.has(id)) return false;
+    vistos.add(id);
+    return true;
+  });
 
   // Estado vacío CON contexto: si no hay datos de anemia para el departamento
   // elegido, se explica por qué (el modelo de anemia solo cubre 4 regiones) en
@@ -259,8 +274,16 @@ export default function PrediccionesScreen() {
             los {items.length} establecimientos como lista.
           </Text>
         </View>
+      ) : showMap && !mapMarkers.length ? (
+        <View style={styles.mapFallback}>
+          <Text style={styles.mapFallbackTitulo}>Sin ubicaciones disponibles</Text>
+          <Text style={styles.mapFallbackTexto}>
+            Ningún registro de esta consulta tiene coordenadas válidas. Cambia los filtros o vuelve a la lista.
+          </Text>
+        </View>
       ) : showMap ? (
         <View style={styles.mapContainer}>
+          <Text style={styles.aviso}>{mapMarkers.length} establecimientos ubicados · {items.length} registros consultados</Text>
           <MapView
             style={styles.map}
             initialRegion={{
@@ -284,7 +307,7 @@ export default function PrediccionesScreen() {
                     longitude: Number(it.longitud),
                   }}
                   title={it.establecimiento}
-                  description={`${it.prediccion} ${it.score ? `(${it.score})` : ''}`}
+                  description={`${it.prediccion} ${it.score != null ? `(${it.score})` : ''}`}
                   pinColor={pinColor}
                 />
               );

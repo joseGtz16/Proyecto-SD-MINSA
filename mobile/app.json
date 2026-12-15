@@ -40,6 +40,14 @@
           "icon": "./assets/notification-icon.png",
           "color": "#D32F2F"
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.** { *; }\n-keep class androidx.room.** { *; }\n-dontwarn androidx.room.paging.**"
+          }
+        }
       ]
     ],
     "extra": {

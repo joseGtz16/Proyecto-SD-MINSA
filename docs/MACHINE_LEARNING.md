@@ -4,6 +4,18 @@ La capa de ML corre con **scikit-learn** sobre contenedores efímeros en **AWS B
 
 ---
 
+## Vigencia de los resultados
+
+Las métricas numéricas de esta guía corresponden a corridas anteriores.
+Para actualizar el entorno, vuelve a entrenar los modelos con Silver, revisa
+sus métricas de prueba, ejecuta las tres inferencias y carga Gold antes de
+actualizar Streamlit. El modelo de riesgo de anemia requiere reentrenamiento
+por el cambio de variables. La inferencia detecta artefactos incompatibles.
+
+Los modelos nuevos guardan su umbral junto al estimador. Isolation Forest incluye
+también sus codificadores. Los JSON de métricas se conservan para auditoría y
+compatibilidad. Streamlit usa las banderas calculadas antes del redondeo en Gold.
+
 ## Prevención de Fuga de Datos (Target Leakage)
 
 Los modelos están diseñados estrictamente para evitar la fuga de datos. Responden preguntas de negocio reales y se evalúan contra un baseline explícito, que es la forma correcta de medir si un modelo aporta valor.
@@ -32,12 +44,17 @@ Para aportar valor real, el modelo está planteado como un problema de clasifica
 ### Diseño
 - **Tipo:** clasificación binaria + calibración de probabilidad.
 - **Herramienta:** `HistGradientBoostingClassifier` envuelto en `CalibratedClassifierCV` (isotónica).
-- **Features:** `edad_meses`, `altitud_msnm`, `mes`, `sexo`, `categoria`, `distrito` y programas sociales (`tiene_juntos`, `tiene_sis`, `tiene_qaliwarma`, `tuvo_cred`, `recibio_hierro`, `recibio_consejeria`).
+- **Features:** `edad_meses`, `altitud_msnm`, `mes`, `sexo`, `categoria`, `distrito` y programas sociales (`tiene_juntos`, `tiene_sis`, `tiene_qaliwarma`, `tuvo_cred`).
 - **Target:** `es_anemia`.
 - **`hemoglobina` y `hbc_corregida` están PROHIBIDAS** — hay un `assert` en el script que lo impide. Todo lo que usa está disponible **antes** de pinchar al niño, que es lo que hace útil la predicción.
 
-### El umbral de decisión NO es 0.5
-El modelo está calibrado y la prevalencia de anemia es ~14%, así que casi ninguna probabilidad supera 0.5. El umbral se **elige en un split de validación** para alcanzar un recall objetivo (80% por defecto, `ANEMIA_RECALL_OBJETIVO`), se persiste en `models/anemia_risk/latest_metrics.json` y lo lee la inferencia.
+Se excluyen `recibio_hierro` y `recibio_consejeria` porque pueden documentarse después
+del diagnóstico. Cada partición de calibración ajusta su propio TargetEncoder.
+La separación de anemia es aleatoria y estratificada por atención. La evaluación
+no acredita generalización temporal ni independencia por paciente.
+
+### Umbral de decisión
+El modelo está calibrado y la prevalencia de anemia es ~14%, así que casi ninguna probabilidad supera 0.5. El umbral se **elige en un split de validación** para alcanzar un recall objetivo (80% por defecto, `ANEMIA_RECALL_OBJETIVO`), se persiste en `models/anemia_risk/latest_metrics.json` y queda incluido en el modelo.
 
 ### Resultados (medidos)
 
@@ -73,7 +90,7 @@ Hay **123 casos severos en 210.954 atenciones (0.058%)**. No hay señal suficien
 
 Servir cualquiera de las dos como "predicción" sería erróneo. Por eso el dashboard muestra el modelo de **riesgo**.
 
-**Auditoría de fuga concurrente:** `recibio_hierro` y `recibio_consejeria` se registran en la misma atención, así que podrían ser *consecuencia* del diagnóstico. El script corre una ablación (`--ablacion`): quitarlas cambia la balanced accuracy en **−0.0003**. No hay fuga concurrente.
+**Auditoría de fuga concurrente:** `recibio_hierro` y `recibio_consejeria` se registran en la misma atención, así que podrían ser *consecuencia* del diagnóstico. El script corre una ablación (`--ablacion`): quitarlas cambia la balanced accuracy en **−0.0003**. Esta prueba de severidad no establece la disponibilidad previa de esas variables.
 
 ---
 
@@ -108,7 +125,7 @@ La persistencia ingenua acierta en *accuracy* solo porque repite el estado actua
 De 2.064 medicamentos que pasan de OK a crítico en el test, la persistencia avisa de **cero**; el modelo avisa de **~840**. Esa es la cifra que se defiende.
 
 ### Decisiones honestas
-1. **Split temporal** (entrena en el pasado, evalúa en el futuro).
+1. **Split temporal** con meses disjuntos para ajuste, validación y prueba. Se necesitan al menos tres meses con objetivo y ambas clases en cada partición. Si el corte solicitado impide separarlas por fecha, se elige un corte automático.
 2. **Se aborta si el AUC < 0.65** (sin discriminación).
 3. El **umbral de decisión se elige en validación** para recall alto (0.85 → umbral ~0.25) y se persiste; lo consume la inferencia. 
 4. Los **huecos de mes** se respetan: faltan dic-2024 y dic-2025; un par (t, t+1) solo cuenta si son meses consecutivos de verdad.
@@ -128,7 +145,7 @@ Para soportar el aviso temprano, se construye un panel temporal completo. El par
 Es un modelo exploratorio no supervisado sin fuga de datos.
 
 ### Umbral derivado de los datos
-El umbral de anomalía se **deriva de los datos**: es el percentil 99 de la distribución de scores del propio entrenamiento, se persiste en `models/rcf/latest_metrics.json` y lo leen la inferencia, la Lambda y el dashboard. Existe una sola fuente de verdad para el umbral.
+El umbral de anomalía se **deriva de los datos**: es el percentil 99 de la distribución de scores del propio entrenamiento, se persiste en `models/rcf/latest_metrics.json` y se incorpora en el estimador. El dashboard consulta la bandera `es_anomalia`. Existe una sola fuente de verdad para el umbral.
 
 ### Evaluación
 Para validar el modelo, se **inyectan anomalías sintéticas** (registros con stock/consumo multiplicados por 0×, 50× y 200×) y se mide cuántas detecta. Se reporta el `recall_sintetico` para medir su efectividad real.
@@ -144,7 +161,7 @@ Para validar el modelo, se **inyectan anomalías sintéticas** (registros con st
 
 `anemia_risk` está habilitado en `ml_config.MODELS`. La inferencia depende de su correcta ejecución, porque de su `latest_metrics.json` sale el umbral de decisión.
 
-## Cómo defender estos modelos
+## Ejemplo histórico de interpretación
 
 Si en una presentación te preguntan *"¿por qué tu modelo de anemia solo tiene 73% de AUC?"*, la respuesta es:
 

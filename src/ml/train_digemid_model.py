@@ -138,9 +138,11 @@ def construir_panel(df: pd.DataFrame, con_target: bool = True) -> pd.DataFrame:
 
     # La fuente trae ~0.3% de duplicados por (EESS, medicamento, periodo) —distintas
     # presentaciones del mismo código—. Se consolidan sumando cantidades.
-    d = (d.groupby(PANEL_KEYS + ["periodo", "departamento", "categoria_med"],
+    d = (d.groupby(PANEL_KEYS + ["periodo"],
                    as_index=False)
-           .agg(stock_total=("stock_total", "sum"),
+           .agg(departamento=("departamento", "first"),
+                categoria_med=("categoria_med", "first"),
+                stock_total=("stock_total", "sum"),
                 consumo_total=("consumo_total", "sum"),
                 cpa=("cpa", "sum"),
                 precio_unitario=("precio_unitario", "mean"),
@@ -202,7 +204,7 @@ def construir_panel(df: pd.DataFrame, con_target: bool = True) -> pd.DataFrame:
         d[TARGET] = (d[NIVEL_T1] < UMBRAL_MESES).astype(int)
 
     for col in CAT_FEATURES:
-        d[col] = d[col].astype(str).fillna("DESCONOCIDO")
+        d[col] = d[col].fillna("DESCONOCIDO").astype(str)
 
     return d
 
@@ -230,12 +232,28 @@ def _build_pipeline() -> Pipeline:
 
 def _umbral_para_recall(y_true, y_score, objetivo: float):
     """Umbral más exigente que aún alcanza `objetivo` de recall. -> (umbral, prec, rec)."""
+    if not 0 < objetivo <= 1:
+        raise ValueError("El recall objetivo debe estar en (0, 1].")
     prec, rec, umbrales = precision_recall_curve(y_true, y_score)
     validos = np.where(rec[:-1] >= objetivo)[0]
     if len(validos) == 0:
         return 0.5, float(prec[0]), float(rec[0])
     i = validos[np.argmax(prec[validos])]
     return float(umbrales[i]), float(prec[i]), float(rec[i])
+
+
+def dividir_panel(panel, desde):
+    """Reserva meses completos y disjuntos para ajuste, umbral y evaluación."""
+    periodos = sorted(panel["periodo"].unique())
+    if len(periodos) < 3:
+        raise ValueError("Se requieren tres periodos con objetivo. Reprocesa DIGEMID_PERIODOS=all.")
+    if not periodos[1] < desde <= periodos[-1]:
+        desde = periodos[int(len(periodos) * 0.8)]
+        jlog(f"Corte automático en {desde} para separar entrenamiento, validación y prueba")
+    previos = [p for p in periodos if p < desde]
+    corte = previos[int(len(previos) * 0.8)]
+    p = panel["periodo"]
+    return panel[p < corte], panel[(p >= corte) & (p < desde)], panel[p >= desde]
 
 
 def main(args):
@@ -255,38 +273,20 @@ def main(args):
          rango=f"{periodos[0]}..{periodos[-1]}" if periodos else None,
          series=int(panel.groupby(PANEL_KEYS).ngroups))
 
-    if len(periodos) < 3:
-        raise ValueError(
-            f"Solo hay {len(periodos)} periodo(s) en Silver: no se puede construir un "
-            "pronóstico. Reprocesa Silver con DIGEMID_PERIODOS=all.")
-
-    # ── Split TEMPORAL: se entrena con el pasado y se evalúa en el futuro ──
-    train = panel[panel["periodo"] < PERIODO_TEST_DESDE]
-    test = panel[panel["periodo"] >= PERIODO_TEST_DESDE]
-    if test.empty or train.empty:
-        # Fallback: último 20% de los periodos como test.
-        corte = periodos[int(len(periodos) * 0.8)]
-        train = panel[panel["periodo"] < corte]
-        test = panel[panel["periodo"] >= corte]
-        jlog(f"PERIODO_TEST_DESDE={PERIODO_TEST_DESDE} no parte los datos; "
-             f"se usa corte automático en {corte}")
-
-    # El umbral se elige en un trozo de VALIDACIÓN (los últimos periodos del train),
-    # no en el test con el que se reporta: elegirlo en el test sería hacer trampa.
-    periodos_train = sorted(train["periodo"].unique())
-    corte_val = periodos_train[max(0, int(len(periodos_train) * 0.8))]
-    fit = train[train["periodo"] < corte_val]
-    val = train[train["periodo"] >= corte_val]
-    if val.empty or fit.empty:
-        fit, val = train, test        # datos escasos: se valida en el propio test
+    fit, val, test = dividir_panel(panel, PERIODO_TEST_DESDE)
+    for nombre, parte in (("entrenamiento", fit), ("validación", val), ("prueba", test)):
+        if parte[TARGET].nunique() != 2:
+            raise ValueError(f"DIGEMID requiere ambas clases en {nombre}. Amplía el histórico.")
+    if fit[TARGET].value_counts().min() < 3:
+        raise ValueError("Se requieren al menos tres ejemplos por clase para calibrar.")
 
     X_fit, y_fit = fit[FEATURES], fit[TARGET]
     X_test, y_test = test[FEATURES], test[TARGET]
     jlog("Split temporal",
-         train_periodos=f"{train['periodo'].min()}..{train['periodo'].max()}",
+         train_periodos=f"{fit['periodo'].min()}..{fit['periodo'].max()}",
          test_periodos=f"{test['periodo'].min()}..{test['periodo'].max()}",
          filas_fit=len(fit), filas_val=len(val), filas_test=len(test),
-         prevalencia_critico=round(float(train[TARGET].mean()), 4))
+         prevalencia_critico=round(float(fit[TARGET].mean()), 4))
 
     pipeline = _build_pipeline()
     pipeline.set_params(
@@ -333,6 +333,8 @@ def main(args):
              "riesgo de desabastecimiento. No se publica.", level="ERROR")
         sys.exit(1)
 
+    # El artefacto conserva la decisión de su propia corrida aunque cambie latest_metrics.
+    pipeline.umbral_decision_ = umbral
     local_model = "/tmp/modelo.pkl"
     joblib.dump(pipeline, local_model)
     model_s3_key = f"{MODEL_PREFIX}/modelo.pkl"
@@ -352,14 +354,16 @@ def main(args):
         "umbral_decision": umbral,
         "recall_objetivo": RECALL_OBJETIVO,
         "roc_auc": auc, "pr_auc": pr_auc, "prevalencia_critico": prevalencia,
+        "recall": float(y_pred[y_test.to_numpy() == 1].mean()),
+        "precision": float(y_test.to_numpy()[y_pred == 1].sum() / max(1, y_pred.sum())),
         "precision_val": prec_val, "recall_val": rec_val,
         "aviso_temprano_modelo": recall_modelo_flip,
         "aviso_temprano_naive": recall_naive_flip,
         "flips_en_test": n_flip,
         "f1": float(f1_score(y_test, y_pred)),
-        "filas_train": len(train), "filas_test": len(test),
+        "filas_train": len(fit), "filas_val": len(val), "filas_test": len(test),
         "periodos_panel": len(periodos),
-        "train_periodos": f"{train['periodo'].min()}..{train['periodo'].max()}",
+        "train_periodos": f"{fit['periodo'].min()}..{fit['periodo'].max()}",
         "test_periodos": f"{test['periodo'].min()}..{test['periodo'].max()}",
         "job_name": os.environ.get("AWS_BATCH_JOB_ID", "local"),
         "model_key": f"s3://{S3_BUCKET}/{model_s3_key}",
@@ -371,7 +375,7 @@ def main(args):
     s3.upload_file(local_metrics, S3_BUCKET, f"{MODEL_PREFIX}/{version}/metrics.json")
     jlog("Entrenamiento DIGEMID completado", **metrics)
 
-    del df, panel, train, test, fit, val, X_fit, X_test, pipeline
+    del df, panel, test, fit, val, X_fit, X_test, pipeline
     gc.collect()
 
 

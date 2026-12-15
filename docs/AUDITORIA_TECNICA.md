@@ -1,5 +1,7 @@
 # Auditoría técnica — diagnóstico, cambios y resultados
 
+> Seguimiento de H02, H07, H09, H10, H12 y H13 en la [revisión del 15 de diciembre](REVISION_MOVIL_2026-12-15.md).
+
 > Estado al cierre de esta sesión. Cómo reproducir las validaciones: [VALIDACION.md](VALIDACION.md). Informe por archivo: [validation_report.md](validation_report.md).
 
 ## 1. Cómo se hizo

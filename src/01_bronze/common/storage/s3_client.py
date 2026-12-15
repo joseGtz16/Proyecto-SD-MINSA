@@ -9,6 +9,7 @@ Responsabilidades:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime
 from pathlib import Path
@@ -45,6 +46,8 @@ def upload_file(local_path: Path, s3_key: str, metadata: Optional[Dict[str, str]
     if metadata:
         extra_args["Metadata"] = {k: str(v) for k, v in metadata.items()}
 
+    with local_path.open("rb") as stream:
+        extra_args.setdefault("Metadata", {})["sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
     s3.upload_file(
         str(local_path),
         S3_BUCKET,
@@ -67,6 +70,7 @@ def upload_bytes(content: bytes, s3_key: str, content_type: str = "text/csv",
     if metadata:
         extra_args["Metadata"] = {k: str(v) for k, v in metadata.items()}
 
+    extra_args.setdefault("Metadata", {})["sha256"] = hashlib.sha256(content).hexdigest()
     s3.put_object(
         Bucket=S3_BUCKET,
         Key=s3_key,

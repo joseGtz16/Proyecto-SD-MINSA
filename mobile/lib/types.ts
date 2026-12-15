@@ -25,7 +25,7 @@ export interface EessAlerta {
   nivel: Nivel;
   /** Riesgo del peor medicamento (0-1): define la urgencia del establecimiento. */
   riesgo_max: number | null;
-  meses_cobertura_min: number;
+  meses_cobertura_min: number | null;
   n_medicamentos: number;
   n_anomalias: number;
   medicamentos: MedicamentoEnRiesgo[];

@@ -48,6 +48,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
 
+      - name: Probar el script de despliegue con servicios simulados
+        run: bash tests/remote_deploy.sh
+
       - name: Credenciales temporales de AWS (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:

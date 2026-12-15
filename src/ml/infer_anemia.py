@@ -71,6 +71,8 @@ def main() -> dict:
          source="ML-ANEMIA-INFER")
     pipeline = load_model_from_s3(BUCKET, model_key)
 
+    if set(pipeline.feature_names_in_) != set(FEATURES):
+        raise ValueError("Variables incompatibles. Reentrena anemia_risk antes de inferir.")
     df = download_silver_parquet(SILVER_KEY, "/tmp/anemia_infer.parquet")
     df["mes"] = pd.to_datetime(df["fecha"], errors="coerce").dt.month
 
@@ -84,10 +86,10 @@ def main() -> dict:
     for col in NUMERIC_FEATURES:
         feats[col] = pd.to_numeric(feats[col], errors="coerce")
     for col in CAT_FEATURES:
-        feats[col] = feats[col].astype(str).fillna("DESCONOCIDO")
+        feats[col] = feats[col].fillna("DESCONOCIDO").astype(str)
 
     prob = pipeline.predict_proba(feats)[:, 1]
-    umbral = _umbral_riesgo()
+    umbral = pipeline.umbral_decision_ if hasattr(pipeline, "umbral_decision_") else _umbral_riesgo()
 
     # Los niveles se definen por PERCENTIL de riesgo, no por el umbral de decisión.
     # Con el umbral (recall 80%) el 54% de los pacientes caía en "Alto riesgo": eso
@@ -107,8 +109,8 @@ def main() -> dict:
     resultados = pd.DataFrame({
         "codigo_renipress": df["codigo_renipress"].astype(str),
         "periodo": pd.to_datetime(df["fecha"], errors="coerce").dt.strftime("%Y%m"),
-        "departamento": df["departamento"].astype(str).fillna("DESCONOCIDO"),
-        "establecimiento": df["nombre_eess"].astype(str).fillna("DESCONOCIDO"),
+        "departamento": df["departamento"].fillna("DESCONOCIDO").astype(str),
+        "establecimiento": df["nombre_eess"].fillna("DESCONOCIDO").astype(str),
         "prediccion": prediccion,
         "probabilidad": prob,
         # Bandera de tamizaje: usa el umbral de decisión del entrenamiento (recall

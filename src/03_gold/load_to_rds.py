@@ -33,7 +33,7 @@ SIEN_KEY = "silver/sien_his/atenciones_anemia.parquet"
 RENI_KEY = "silver/renipress/establecimientos.parquet"
 
 # ── Plomería Gold->RDS (sin lógica de negocio): credenciales desde Secrets Manager ──
-from gold_common import get_db_config, jlog
+from gold_common import actualizar_coordenadas, cargar_en_transaccion, get_db_config, jlog
 DB = get_db_config()
 
 MESES = {1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril", 5: "Mayo", 6: "Junio",
@@ -54,7 +54,7 @@ def read_parquet_s3(key):
 
 
 # ── Fases del loader ──────────────────────────────────────────────────────────
-# extract -> stage_dimensions -> (commit) -> stage_facts -> (commit) -> summarize
+# extract -> stage_dimensions -> stage_facts -> summarize -> commit
 # main() las encadena igual que antes (Airflow/AWS). El gold-loader de la nube
 # privada ejecuta stage_dimensions bajo un lock distribuido y stage_facts dentro
 # de una transacción 2PC (services/gold-loader).
@@ -73,17 +73,7 @@ def extract():
 
 def stage_dimensions(cur, data):
     sien, reni = data["sien"], data["reni"]
-    tablas_a_truncar = ["hecho_atencion_anemia"]
-    # Las dimensiones son COMPARTIDAS con los hechos de DCI y DIGEMID. Truncarlas las
-    # renumera y deja huérfanos esos hechos si no se recargan en la misma corrida (pasa
-    # en la nube privada, donde una corrida puede incluir solo algunas fuentes). Los
-    # upserts de abajo ya son idempotentes, así que allí se desactiva con
-    # GOLD_TRUNCATE_SHARED_DIMS=false. En AWS (default) el DAG recarga todo y se mantiene.
-    if os.getenv("GOLD_TRUNCATE_SHARED_DIMS", "true").lower() in ("1", "true", "yes"):
-        tablas_a_truncar += ["dim_tiempo", "dim_geografia", "dim_establecimiento", "dim_paciente"]
-    for tabla in tablas_a_truncar:
-        cur.execute(f"TRUNCATE TABLE {tabla};")
-
+    # Los identificadores de las dimensiones compartidas deben permanecer estables.
     # 1) dim_tiempo
     fechas = sorted(pd.Series(pd.to_datetime(sien["fecha"]).dt.date.unique()).tolist())
     cur.execute("""
@@ -154,6 +144,7 @@ def stage_dimensions(cur, data):
         LEFT JOIN dim_establecimiento d ON t.codigo_renipress = d.codigo_renipress
         WHERE d.codigo_renipress IS NULL;
     """)
+    actualizar_coordenadas(cur)
     cur.execute("DROP TABLE tmp_est;")
     log(f"  dim_establecimiento: {len(est)} (con coords: {n_coords})")
 
@@ -194,6 +185,7 @@ def stage_dimensions(cur, data):
 
 def stage_facts(cur, data):
     sien = data["sien"]
+    cur.execute("DELETE FROM hecho_atencion_anemia;")
     # Mapeo de Hechos
     cur.execute("SELECT fecha, id_tiempo FROM dim_tiempo")
     map_t = {r[0]: r[1] for r in cur.fetchall()}
@@ -235,6 +227,8 @@ def stage_facts(cur, data):
         " edad_meses,hemoglobina,hbc_corregida,flag_anemia,tuvo_cred,recibio_hierro,"
         " recibio_consejeria,tiene_sis,tiene_juntos,tiene_qaliwarma) VALUES %s",
         list(f.itertuples(index=False, name=None)), page_size=10000)
+    if not len(f):
+        raise ValueError("Carga sin hechos. Se revierte la reposición para conservar la versión anterior.")
     return len(f)
 
 
@@ -250,18 +244,7 @@ def summarize(cur):
 def main():
     data = extract()
     conn = psycopg2.connect(**DB)
-    conn.autocommit = False
-    cur = conn.cursor()
-    log(f"Conectado a {DB['dbname']}@{DB['host']}")
-
-    stage_dimensions(cur, data)
-    conn.commit()
-    stage_facts(cur, data)
-    conn.commit()
-    summarize(cur)
-
-    cur.close()
-    conn.close()
+    cargar_en_transaccion(conn, data, stage_dimensions, stage_facts, summarize)
     log("Capa Gold (modelo estrella) cargada con exito.")
 
 

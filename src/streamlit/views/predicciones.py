@@ -1,7 +1,7 @@
 """Página 2 — Predicciones ML: tablas normalizadas + visualizaciones ejecutivas."""
 from __future__ import annotations
 
-import traceback
+import logging
 from datetime import datetime
 
 import pandas as pd
@@ -43,18 +43,6 @@ def _style_cobertura(val):
     return "background-color: #d4edda; color: #155724;"
 
 
-def _style_anomalias(val):
-    try:
-        score = float(val)
-    except (TypeError, ValueError):
-        return ""
-    # El doble del umbral marca las anomalías más severas. Con el umbral correcto
-    # (0.1) esto es alcanzable; con el 3.0 que había antes era código muerto.
-    if score > rs.ANOMALY_THRESHOLD * 2:
-        return "background-color: #dc3545; color: white; font-weight: bold;"
-    return "background-color: #f8d7da; color: #721c24;"
-
-
 def _csv(df: pd.DataFrame) -> bytes:
     """CSV completo. Deliberadamente SIN @st.cache_data: cachear obligaría a
     Streamlit a hashear el DataFrame (421k filas) en cada rerun para construir la
@@ -94,7 +82,7 @@ def render():
     anom = rs.pred_anomalias_df(periodo=periodo_filtro)
 
     tab_anemia, tab_cobertura, tab_anomalias, tab_informe = st.tabs([
-        "🩸 Severidad de Anemia",
+        "🩸 Riesgo de anemia",
         "💊 Cobertura DIGEMID",
         "⚠️ Anomalías de Stock",
         "📋 Informe Ejecutivo"
@@ -109,60 +97,30 @@ def render():
                 fn()
             except Exception:                                    # noqa: BLE001
                 st.error("Esta sección falló al renderizar. Las demás siguen operativas.")
-                st.code(traceback.format_exc(), language="text")
+                logging.exception("Error en la sección %s", fn.__name__)
 
     # ═══════════════════════════════════════════════════════════════════════
     # Tab 1: Anemia
     # ═══════════════════════════════════════════════════════════════════════
     def _render_anemia():
-        st.info("**Objetivo:** Estimar qué niños tienen mayor probabilidad de anemia "
-                "ANTES de la prueba de hemoglobina, para priorizar el tamizaje.\n\n"
-                "👉 **Decisión Recomendada:** Concentrar las campañas de tamizaje y "
-                "suplementación con hierro en los establecimientos con más pacientes "
-                "en **Alto riesgo**.")
-
-        with st.expander("ℹ️ Cómo leer estas cifras (y por qué no verás 99% de exactitud)"):
-            st.markdown(
-                "Este modelo **no usa la hemoglobina** como dato de entrada, a propósito. "
-                "El diagnóstico de anemia (`dx_anemia`) se *calcula* a partir de la "
-                "hemoglobina con la fórmula de la OMS, así que un modelo que la reciba "
-                "no predice nada: copia una fórmula. Un modelo así alcanzaba 99.4% de "
-                "exactitud y aun así se le escapaba la mitad de los casos severos.\n\n"
-                "Lo que ves aquí predice el riesgo **con lo que se sabe antes de pinchar "
-                "al niño** (edad, altitud, distrito, programas sociales). Sus cifras son "
-                "más modestas y **reales**:\n\n"
-                "- **ROC AUC 0.73** — discrimina bien entre niño con y sin anemia.\n"
-                "- **Recall 80%** — de cada 10 niños con anemia, marca 8 como riesgo alto.\n"
-                "- **Lift 2.8x** — tamizando solo al 10% de mayor riesgo se encuentran "
-                "**2.8 veces más casos** que tamizando al azar. *Ese* es el ahorro "
-                "operativo que justifica la campaña."
-            )
+        st.info("El modelo estima el riesgo de anemia por atención sin usar hemoglobina. "
+                "Los niveles se asignan con los percentiles 70 y 90 de toda la corrida. "
+                "Los empates y filtros pueden cambiar las proporciones. "
+                "El umbral de tamizaje se elige por separado en validación.")
 
         if anemia.empty:
             st.warning("Sin datos para el periodo seleccionado.")
             return
-
-        col1, col2, col3 = st.columns(3)
-        tot_alto = anemia[anemia["prediccion"].str.contains("Alto", case=False, na=False)].shape[0]
-        tot_medio = anemia[anemia["prediccion"].str.contains("Medio", case=False, na=False)].shape[0]
-        tot_bajo = anemia[anemia["prediccion"].str.contains("Bajo", case=False, na=False)].shape[0]
-
-        col1.metric("🔴 Pacientes en Alto riesgo", f"{tot_alto:,}",
-                    help="El 10% con mayor probabilidad estimada de anemia. Son la "
-                         "prioridad #1 para tamizaje y suplementación con hierro.")
-        col2.metric("🟠 Pacientes en Riesgo medio", f"{tot_medio:,}",
-                    help="Riesgo intermedio (siguiente 20%). Vigilancia y tamizaje "
-                         "programado.")
-        col3.metric("🟢 Pacientes en Bajo riesgo", f"{tot_bajo:,}",
-                    help="El 70% restante, con baja probabilidad estimada de anemia.")
-
-        st.markdown("---")
 
         deptos = ["(todos)"] + sorted(anemia["departamento"].dropna().unique().tolist())
         depto = st.selectbox("Departamento", deptos, key="anemia_depto")
         anemia_depto_sel = (anemia[anemia["departamento"] == depto]
                             if depto != "(todos)" else anemia)
 
+        niveles = anemia_depto_sel["prediccion"].value_counts()
+        for col, nivel in zip(st.columns(3), ("Alto riesgo", "Riesgo medio", "Bajo riesgo"), strict=True):
+            col.metric(f"Atenciones · {nivel}", f"{niveles.get(nivel, 0):,}")
+        st.caption("El filtro de departamento solo se aplica a esta pestaña.")
         anemia_view = anemia_depto_sel.rename(columns={
             "departamento": "Departamento",
             "establecimiento": "Establecimiento",
@@ -172,24 +130,24 @@ def render():
         })[["Departamento", "Establecimiento", "Periodo", "Nivel de Riesgo",
             "Probabilidad de Anemia"]]
 
-        st.subheader("🚨 Top 10 Pacientes con Mayor Riesgo de Anemia")
+        st.subheader("🚨 Top 10 Atenciones con Mayor Riesgo de Anemia")
         top_10_anemia = anemia_view.sort_values(by="Probabilidad de Anemia",
                                                 ascending=False).head(10)
         st.dataframe(top_10_anemia.style.apply(_style_anemia, axis=1)
                      .format({"Probabilidad de Anemia": "{:.1%}"}),
                      width="stretch", hide_index=True)
 
-        st.subheader("Establecimientos con más pacientes en Alto riesgo")
+        st.subheader("Establecimientos con más atenciones en Alto riesgo")
         alto = anemia_depto_sel[anemia_depto_sel["prediccion"].str.contains(
             "Alto", case=False, na=False)]
         if alto.empty:
-            st.success("No hay pacientes en Alto riesgo para el filtro seleccionado.")
+            st.success("No hay atenciones en Alto riesgo para el filtro seleccionado.")
         else:
             por_eess = (alto.groupby(["departamento", "establecimiento"])
-                        .size().reset_index(name="Pacientes en Alto riesgo")
-                        .sort_values("Pacientes en Alto riesgo", ascending=False)
+                        .size().reset_index(name="Atenciones en Alto riesgo")
+                        .sort_values("Atenciones en Alto riesgo", ascending=False)
                         .head(15))
-            fig = px.bar(por_eess, x="Pacientes en Alto riesgo", y="establecimiento",
+            fig = px.bar(por_eess, x="Atenciones en Alto riesgo", y="establecimiento",
                          color="departamento", orientation="h",
                          labels={"establecimiento": "Establecimiento",
                                  "departamento": "Departamento"})
@@ -213,14 +171,9 @@ def render():
         if tiene_riesgo:
             with st.expander("ℹ️ Cómo leer el riesgo de desabastecimiento"):
                 st.markdown(
-                    "El modelo predice la **probabilidad de que cada medicamento caiga "
-                    "por debajo de 2 meses de cobertura el mes siguiente**.\n\n"
-                    "No predice el número exacto de meses: probamos ese enfoque y "
-                    "empataba con simplemente *copiar el valor del mes anterior* (el "
-                    "stock es muy estable mes a mes). El valor está en **anticipar los "
-                    "quiebres**: de cada 100 establecimientos que están bien hoy pero "
-                    "caerán en crisis, 'copiar el mes anterior' avisa de **0**; este "
-                    "modelo avisa de **~33**. AUC 0.93.")
+                    "El riesgo corresponde al mes pronosticado que figura en la tabla. "
+                    "La cobertura se midió en el mes anterior. Cada alerta corresponde "
+                    "a una combinación de establecimiento y medicamento.")
 
         if cobertura.empty:
             st.warning("Sin datos para el periodo seleccionado.")
@@ -239,9 +192,11 @@ def render():
         col2.metric("💊 Medicamentos en riesgo", f"{len(criticos):,}",
                     help="Total de combinaciones establecimiento × medicamento en "
                          "riesgo. Un mismo EESS puede tener varios medicamentos.")
-        col3.metric("✅ Sin riesgo",
-                    f"{cobertura[cobertura['indicador_pred'].str.contains('ok', case=False, na=False)]['codigo_renipress'].nunique():,}",
-                    help="Establecimientos sin ningún medicamento en riesgo previsto.")
+        en_riesgo = set(criticos["codigo_renipress"].dropna())
+        sin_alertas = set(cobertura.loc[cobertura["indicador_pred"] == "ok",
+                                        "codigo_renipress"].dropna()) - en_riesgo
+        col3.metric("✅ EESS sin alertas", f"{len(sin_alertas):,}",
+                    help="Establecimientos con registros OK y sin alertas en el filtro.")
 
         st.markdown("---")
 
@@ -325,7 +280,7 @@ def render():
                 "👉 **Decisión Recomendada:** Iniciar revisión técnica o auditoría inmediata en los establecimientos marcados.")
 
         if anom.empty:
-            st.success("No se detectaron comportamientos inusuales en el periodo seleccionado.")
+            st.info("Sin alertas registradas para el periodo seleccionado.")
             return
 
         st.metric("⚠️ Total de Anomalías Detectadas", f"{len(anom):,}",
@@ -345,7 +300,7 @@ def render():
 
         st.subheader("🚨 Top 10 Eventos Más Anómalos")
         top_10_anom = anom_view.sort_values(by="Índice de Riesgo Inusual", ascending=False).head(10)
-        st.dataframe(top_10_anom.style.map(_style_anomalias, subset=["Índice de Riesgo Inusual"])
+        st.dataframe(top_10_anom.style
                      .format({"Índice de Riesgo Inusual": "{:.2f}"}),
                      width="stretch", hide_index=True)
 
@@ -372,6 +327,9 @@ def render():
                        "descargar igual, solo con KPIs y tablas (sin el análisis "
                        "narrado por IA). Ver src/streamlit/README.md.")
 
+        if st.session_state.get("periodo_informe") != periodo_sel:
+            st.session_state.pop("informe_predicciones", None)
+            st.session_state["periodo_informe"] = periodo_sel
         generar = st.button("📄 Generar informe con IA",
                             disabled=not gemini_disponible(), width="stretch")
         if generar:
@@ -380,7 +338,10 @@ def render():
                     anemia, cobertura, anom)
 
         informe_texto = st.session_state.get("informe_predicciones")
-        if informe_texto:
+        if informe_texto and informe_texto.startswith("❌"):
+            st.error(informe_texto)
+            informe_texto = None
+        elif informe_texto:
             st.markdown(informe_texto)
         else:
             st.caption("Pulsa **Generar informe con IA** para recibir el análisis "
@@ -391,14 +352,14 @@ def render():
 
         # KPIs consolidados para el PDF (independiente de si se generó el texto de
         # IA o no — el PDF siempre está disponible).
-        kpis = {}
+        kpis = {"Periodo": periodo_sel}
         if not anemia.empty:
             kpis["Predicciones de riesgo (total)"] = f"{len(anemia):,}"
-            kpis["Pacientes en alto riesgo de anemia"] = (
+            kpis["Atenciones en alto riesgo de anemia"] = (
                 f"{anemia[anemia['prediccion'].str.contains('Alto', case=False, na=False)].shape[0]:,}")
         if not cobertura.empty:
-            kpis["EESS con stock crítico"] = (
-                f"{cobertura[cobertura['indicador_pred'].str.contains('critico', case=False, na=False)].shape[0]:,}")
+            alerta = cobertura["indicador_pred"].eq("critico")
+            kpis["EESS con alerta de stock"] = f"{cobertura.loc[alerta, 'codigo_renipress'].nunique():,}"
         if not anom.empty:
             kpis["Anomalías de stock detectadas"] = f"{len(anom):,}"
 

@@ -364,7 +364,7 @@ Los siete primeros aparecieron al ejecutar el sistema real, no en las pruebas un
    - `load_to_rds.py` (`gold.star`) hacía `TRUNCATE` de las dimensiones compartidas (`dim_tiempo`, `dim_establecimiento`…) y las renumeraba.
    - En AWS no se notaba, porque el DAG recarga todos los hechos en cada corrida.
    - En la nube privada, una corrida parcial (p. ej. solo `sien_his` + `renipress`) dejaba los hechos de DIGEMID apuntando a `id_tiempo` inexistentes.
-   - Corrección: las dimensiones ya se insertan de forma idempotente (`LEFT JOIN … WHERE NULL`), así que se dejó de truncarlas (`GOLD_TRUNCATE_SHARED_DIMS=false` en la nube privada; AWS mantiene su comportamiento).
+   - Corrección: las dimensiones ya se insertan de forma idempotente (`LEFT JOIN … WHERE NULL`), así que se mantienen sus identificadores tanto en la nube privada como en AWS. La recarga de hechos usa `DELETE` transaccional.
    - Lección: en un sistema distribuido, el estado compartido debe evolucionar con operaciones idempotentes y no destructivas.
 2. **Resolución de nombres en caché en el gateway.**
    - nginx resolvía `api-service` una sola vez, al arrancar. Al recrearse los contenedores con IPs nuevas, el gateway respondía 502.
