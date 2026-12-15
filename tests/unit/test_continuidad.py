@@ -35,7 +35,7 @@ def test_429_corta_lote_sin_reintentar(modules, monkeypatch):
 def test_conserva_solo_periodos_completos(modules, monkeypatch):
     dig, _ = modules
     monkeypatch.setenv("DIGEMID_MONTHS_PER_RUN", "2")
-    fetch = Mock(side_effect=[([{"key": "PUNO_202401.xlsx"}], []), ([{}], [{"error": "incompleto"}])])
+    fetch = Mock(side_effect=[([{"key": "PUNO_202401.xlsx"}], []), ([{}], [{"error": "incompleto"}])])  # gitleaks:allow
     monkeypatch.setattr(dig, "_ingest_month", fetch)
     result, patch = dig.run({})
     assert result["status"] == "partial"
