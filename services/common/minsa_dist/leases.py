@@ -4,7 +4,7 @@ Problema que resuelve: antes, `running -> running` se aceptaba sin comprobar due
 ejecutar y completar el mismo paso (re-entrega de RabbitMQ, caída del outbox entre publicar y confirmar, una
 conexión AMQP que cae con el hilo aún trabajando...). Y no había forma de recuperar un paso cuyo worker murió.
 
-Diseño (decisiones en docs/AUDITORIA_TECNICA.md):
+Diseño:
 
   * Quien RECLAMA un paso (pipeline.claim_step) recibe un `owner_token` y un `fence` (+1 en cada reclamo).
   * Toda escritura de estado del paso (completar/fallar) exige coincidir con ambos: un worker que perdió el paso

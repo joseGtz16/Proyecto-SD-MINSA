@@ -4,7 +4,7 @@
     scripts/validate.sh fast                 # segundos: sintaxis por archivo, EOL, lint, secretos
     scripts/validate.sh pr                   # + tipos, pruebas, IaC, manifiestos, builds, auditorias
     scripts/validate.sh pr --skip-builds     # igual, sin construir las imagenes Docker
-    scripts/validate.sh fast --report docs/validation_report.md
+    scripts/validate.sh fast --report informe_validacion.md
 
 Cada herramienta corre en SU contenedor (tools/docker-compose.tools.yml), fijado por digest; el repo se monta
 de solo lectura. Solo se necesita Python (biblioteca estandar) y Docker en el host.
@@ -78,6 +78,7 @@ ALLOWLIST: list[tuple[str, str]] = [
     ("*.ico", "imagen"),
     ("*.gif", "imagen"),
     ("*.pbix", "binario de Power BI"),
+    ("*.pptx", "binario de PowerPoint"),
     ("*.parquet", "dato binario"),
     ("*.gitkeep", "marcador de directorio vacio"),
     (".gitignore", "higiene del repositorio"),

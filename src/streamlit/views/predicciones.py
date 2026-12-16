@@ -325,7 +325,7 @@ def render():
         if not gemini_disponible():
             st.warning("GEMINI_API_KEY no configurada — el informe en PDF se puede "
                        "descargar igual, solo con KPIs y tablas (sin el análisis "
-                       "narrado por IA). Ver src/streamlit/README.md.")
+                       "narrado por IA). Ver docs/CONFIGURACION.md.")
 
         if st.session_state.get("periodo_informe") != periodo_sel:
             st.session_state.pop("informe_predicciones", None)

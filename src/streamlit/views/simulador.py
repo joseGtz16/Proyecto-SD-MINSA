@@ -140,7 +140,7 @@ def render():
     with col_ia:
         st.subheader("💬 Analista IA")
         if not gemini_disponible():
-            st.warning("GEMINI_API_KEY no configurada — ver src/streamlit/README.md")
+            st.warning("GEMINI_API_KEY no configurada — ver docs/CONFIGURACION.md")
 
         analizar = st.button("✨ Analizar con IA", width="stretch",
                              disabled=not gemini_disponible())

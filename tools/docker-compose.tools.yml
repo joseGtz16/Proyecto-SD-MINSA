@@ -1,9 +1,7 @@
 # Herramientas de validacion: UNA imagen por herramienta, fijada por tag Y digest.
 #
-# Por que un compose y no un .env: Dependabot (ecosistema "docker-compose", directorio /tools)
-# entiende este formato y propone la actualizacion de tag+digest. Ver .github/dependabot.yml.
-# scripts/check_tool_digests.sh falla si algun `image:` pierde su @sha256, asi la garantia no
-# depende de que Dependabot se adelante.
+# Las versiones se actualizan a mano (tag y digest juntos).
+# scripts/check_tool_digests.py falla si algun `image:` pierde su @sha256.
 #
 # Uso (lo hace scripts/validate.py; no hace falta invocarlo a mano):
 #   docker compose -f tools/docker-compose.tools.yml run --rm --entrypoint <bin> <servicio> <args>

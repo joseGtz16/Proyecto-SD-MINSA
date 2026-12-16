@@ -23,7 +23,7 @@ if [[ -z ${APP_DIR:-} ]]; then
   fi
 fi
 if [[ $APP_DIR != /* || ! -f "$APP_DIR/compose.yaml" || ! -f "$APP_DIR/dags/minsa_bronze_dag.py" ]]; then
-  echo "No se encontro una instalacion de Airflow MINSA en $APP_DIR. Revisa docs/AWS_ENV.md antes de desplegar." >&2
+  echo "No se encontro una instalacion de Airflow MINSA en $APP_DIR. Revisa docs/CONFIGURACION.md antes de desplegar." >&2
   exit 1
 fi
 cd "$APP_DIR"

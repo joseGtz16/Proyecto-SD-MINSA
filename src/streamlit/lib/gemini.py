@@ -4,7 +4,7 @@ gemini.py — Cliente Gemini 2.5 Flash para el simulador de escenarios.
 REGLA: Gemini SOLO se llama cuando el usuario hace clic en "Analizar con IA",
 nunca automáticamente (respeta el free tier: 15 RPM / 1M tokens/día).
 
-API key: variable GEMINI_API_KEY del .env (ver src/streamlit/README.md para
+API key: variable GEMINI_API_KEY del .env (ver docs/CONFIGURACION.md para
 obtenerla en aistudio.google.com).
 """
 from __future__ import annotations
@@ -42,7 +42,7 @@ def analizar_escenario(escenario: dict, criticos, predicciones_resumen: str) -> 
     """
     if not gemini_disponible():
         return ("⚠️ GEMINI_API_KEY no configurada. Sigue los pasos de "
-                "src/streamlit/README.md para obtenerla en aistudio.google.com "
+                "docs/CONFIGURACION.md para obtenerla en aistudio.google.com "
                 "y agrégala al .env del proyecto.")
 
     from google import genai
@@ -104,7 +104,7 @@ def generar_informe_predicciones(anemia_df, cobertura_df, anomalias_df) -> str:
     """
     if not gemini_disponible():
         return ("⚠️ GEMINI_API_KEY no configurada. Sigue los pasos de "
-                "src/streamlit/README.md para obtenerla en aistudio.google.com "
+                "docs/CONFIGURACION.md para obtenerla en aistudio.google.com "
                 "y agrégala al .env del proyecto.")
 
     from google import genai

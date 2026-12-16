@@ -1,28 +1,28 @@
-# Copia a terraform.tfvars y completa. NO subas terraform.tfvars al repo.
+# Copia este archivo como terraform.tfvars y llena los valores. No lo subas al repositorio.
+# Si usas scripts/aws_deploy.py no lo necesitas: ese script toma todo del .env.
+
 aws_region = "us-east-1"
 
-# Bucket de datos EXISTENTE (data source; nunca se recrea)
+# Bucket de datos que ya existe. Terraform no lo crea ni lo borra.
 existing_data_bucket = "minsa-anemia-data-project-2026"
 
-# SageMaker Studio (opcional; los jobs AutoPilot no lo requieren)
-create_studio_domain = false
-
-# Redshift Serverless: 4 RPU base (~$1.50/h activo) con tope de autoescalado de 8 RPU (~$3/h)
+# Capacidad de Redshift. Con 4 cuesta cerca de 1.50 USD por hora activa, y como máximo sube a 8.
 redshift_base_capacity = 4
 redshift_max_capacity  = 8
 
-# EC2 Airflow
+# Servidor de Airflow
 ec2_key_name     = "minsa-keypair"
-ec2_ami_id       = "ami-XXXXXXXXXXXX"   # Ubuntu 22.04 LTS de tu región
-ssh_allowed_cidr = "192.0.2.1/32" # sustituir por tu IP publica
+ec2_ami_id       = "ami-XXXXXXXXXXXX"   # Ubuntu 22.04 de tu región
+ssh_allowed_cidr = "192.0.2.1/32"       # cambia por tu IP pública
 ecr_registry     = "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com"
 
-# Alertas / SES (emails verificados en SES)
+# Correos (deben estar verificados en Amazon SES)
 alert_email         = "destinatario@example.com"
 ses_sender_email    = "remitente-verificado@example.com"
 ses_recipient_email = "destinatario@example.com"
 
-# ML v4 / app móvil
-# gemini_api_key mejor por variable de entorno: export TF_VAR_gemini_api_key="..."
+# La clave de Gemini es mejor pasarla por variable de entorno: export TF_VAR_gemini_api_key="..."
+
+# Umbrales de las alertas
 digemid_umbral_meses    = 2
 anomaly_score_threshold = 0.1
